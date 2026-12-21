@@ -187,6 +187,18 @@ model ProcessedMessage {
   @@index([status, lockedAt])
 }
 
+model MailSyncState {
+  id                 String    @id @default(uuid())
+  mailboxEmail       String    @unique
+  subscriptionId     String?
+  clientState        String?
+  expirationDateTime DateTime?
+  deltaLink          String?   @db.Text
+  lastSyncedAt       DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
 enum TicketMessageSenderType {
   CLIENT
   AGENT
