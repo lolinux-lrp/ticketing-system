@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import crypto from "crypto";
-import { registerGmailWatch } from "@/lib/gmail-watch";
+import { ensureGraphSubscription } from "@/lib/graph-subscription";
 import type { WatchOperationResult } from "@/types/gmail";
 import { Role } from "@prisma/client";
 
@@ -32,10 +32,10 @@ async function handleWatchRequest(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const result = await registerGmailWatch();
+  const result = await ensureGraphSubscription();
 
   if (!result.success) {
-    const isConfigError = result.error?.includes("GOOGLE_PUBSUB_TOPIC");
+    const isConfigError = result.error?.includes("Missing required environment variable");
     return NextResponse.json(
       { success: false, error: result.error } as WatchOperationResult,
       { status: isConfigError ? 500 : 502 }
@@ -45,7 +45,7 @@ async function handleWatchRequest(req: NextRequest) {
   return NextResponse.json(
     {
       success: true,
-      historyId: result.historyId,
+      subscriptionId: result.subscriptionId,
       expiration: result.expiration,
     } as WatchOperationResult,
     { status: 200 }

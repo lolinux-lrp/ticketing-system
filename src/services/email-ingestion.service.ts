@@ -1,102 +1,189 @@
-import { google, gmail_v1 } from "googleapis";
 import { prisma } from "@/lib/prisma";
 import { Priority, Role, Prisma } from "@prisma/client";
-import { EmailTemplates, buildMimeMessage, escapeHtml } from "@/lib/email-templates";
-import { sendTicketReplyEmail, sendNewTicketNotification, normalizeMessageId } from "@/lib/email";
+import { EmailTemplates, escapeHtml } from "@/lib/email-templates";
+import {
+  sendTicketReplyEmail,
+  sendNewTicketNotification,
+  sendSystemEmail,
+  normalizeMessageId,
+} from "@/lib/email";
+import { getGraphConfig, graphJson, GraphApiError } from "@/lib/microsoft-graph";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { broadcastTicketCreated, broadcastTicketMutation } from "@/lib/realtime/emitter";
 import { trimIncomingEmail } from "@/lib/email-trimmer";
-import { GmailMessagePart, EmailIngestionResult, ProcessedTicketResult } from "@/types/gmail";
+import {
+  GraphMessage,
+  GraphRecipient,
+  EmailIngestionResult,
+  ProcessedTicketResult,
+} from "@/types/gmail";
 
-/**
- * Initializes and returns an authenticated Google OAuth2 client.
- */
-function getGmailClient() {
-  const oauth2Client = new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET
-  );
-
-  const refreshToken = process.env.GMAIL_REFRESH_TOKEN || process.env.GOOGLE_REFRESH_TOKEN;
-  if (!refreshToken) {
-    throw new Error("Missing Gmail refresh token in environment");
-  }
-
-  oauth2Client.setCredentials({
-    refresh_token: refreshToken,
-  });
-
-  return google.gmail({ version: "v1", auth: oauth2Client });
+interface GraphMessageListResponse {
+  value?: GraphMessage[];
+  "@odata.nextLink"?: string;
+  "@odata.deltaLink"?: string;
 }
 
-export async function processIncomingEmails(startHistoryId?: string | number): Promise<EmailIngestionResult> {
-  const gmail = getGmailClient();
+const MESSAGE_SELECT =
+  "id,subject,from,toRecipients,ccRecipients,bccRecipients,internetMessageId,conversationId,isRead,body,internetMessageHeaders";
+
+async function markMessageRead(mailboxEmail: string, msgId: string): Promise<void> {
+  await graphJson(
+    `/users/${encodeURIComponent(mailboxEmail)}/messages/${encodeURIComponent(msgId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ isRead: true }),
+    }
+  );
+}
+
+function formatRecipientsHeader(recipients?: GraphRecipient[]): string {
+  if (!recipients || recipients.length === 0) return "";
+  return recipients
+    .map((r) => {
+      const address = r.emailAddress?.address?.trim();
+      if (!address) return "";
+      const name = r.emailAddress?.name?.trim();
+      return name && name.toLowerCase() !== address.toLowerCase()
+        ? `${name} <${address}>`
+        : address;
+    })
+    .filter(Boolean)
+    .join(", ");
+}
+
+function extractRecipientEmails(recipients?: GraphRecipient[]): string[] {
+  if (!recipients || recipients.length === 0) return [];
+  return recipients
+    .map((r) => r.emailAddress?.address?.trim().toLowerCase() || "")
+    .filter(Boolean);
+}
+
+function stripHtmlToText(html: string): string {
+  let clean = html.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "");
+  clean = clean.replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "");
+  clean = clean.replace(/<br\s*\/?>/gi, "\n");
+  clean = clean.replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n");
+  clean = clean.replace(/<[^>]+>/g, " ");
+  clean = clean
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+  return clean;
+}
+
+export async function processIncomingEmails(
+  hintedMessageIds: string[] = []
+): Promise<EmailIngestionResult> {
+  const { mailboxEmail } = getGraphConfig();
+  const encodedMailbox = encodeURIComponent(mailboxEmail);
+  const mailboxLower = mailboxEmail.toLowerCase();
+  const defaultFromLower = process.env.DEFAULT_FROM_EMAIL?.toLowerCase() || "";
   const processedTickets: ProcessedTicketResult[] = [];
-  
+
   // Fetch projects
   const allProjects = await prisma.project.findMany({
     include: { domains: true },
   });
   const otherProject = allProjects.find((p) => p.name.toLowerCase() === "other");
   if (!otherProject) {
-    throw new Error("Fallback project 'Other' does not exist in the database. Please create it via Admin UI.");
+    throw new Error(
+      "Fallback project 'Other' does not exist in the database. Please create it via Admin UI."
+    );
   }
 
-  let messagesToProcess: { id: string }[] = [];
+  const syncState = await prisma.mailSyncState.findUnique({
+    where: { mailboxEmail },
+  });
+
+  const messagesToProcess: { id: string }[] = hintedMessageIds
+    .filter(Boolean)
+    .map((id) => ({ id }));
   const MAX_PAGES = 5;
 
   // Delta Sync Engine
-  if (startHistoryId) {
-    try {
-      let pageToken: string | undefined = undefined;
-      let pageCount = 0;
-      do {
-        const params: gmail_v1.Params$Resource$Users$History$List = {
-          userId: "me",
-          startHistoryId: startHistoryId.toString(),
-          historyTypes: ["messageAdded"],
-          ...(pageToken ? { pageToken } : {}),
-        };
-        const historyRes = await gmail.users.history.list(params);
-        
-        const history = historyRes.data.history || [];
-        for (const h of history) {
-          if (h.messagesAdded) {
-            for (const ma of h.messagesAdded) {
-              if (ma.message && ma.message.id) {
-                messagesToProcess.push({ id: ma.message.id });
-              }
-            }
-          }
+  let deltaSucceeded = false;
+  let newDeltaLink: string | undefined;
+
+  try {
+    let nextUrl: string | undefined =
+      syncState?.deltaLink ||
+      `/users/${encodedMailbox}/mailFolders/Inbox/messages/delta?$select=id,isRead&$top=50`;
+    let pageCount = 0;
+
+    while (nextUrl && pageCount < MAX_PAGES) {
+      const page: GraphMessageListResponse = await graphJson<GraphMessageListResponse>(nextUrl);
+      const items = page.value || [];
+
+      for (const item of items) {
+        if (item.id && !item["@removed"] && item.isRead !== true) {
+          messagesToProcess.push({ id: item.id });
         }
-        pageToken = historyRes.data.nextPageToken || undefined;
-        pageCount++;
-      } while (pageToken && pageCount < MAX_PAGES);
-    } catch (err: unknown) {
-      console.warn("Delta sync failed (history ID likely expired/invalid), falling back to full inbox query.", err instanceof Error ? err.message : String(err));
-      // Fallback
-      messagesToProcess = [];
+      }
+
+      if (page["@odata.deltaLink"]) {
+        newDeltaLink = page["@odata.deltaLink"];
+      }
+      nextUrl = page["@odata.nextLink"];
+      pageCount++;
+    }
+
+    deltaSucceeded = true;
+  } catch (err: unknown) {
+    const isExpiredDelta =
+      err instanceof GraphApiError && (err.status === 410 || err.status === 400 || err.status === 404);
+    console.warn(
+      `[Ingest] Delta sync failed (${isExpiredDelta ? "deltaLink expired/invalid" : "error"}), falling back to unread Inbox query.`,
+      err instanceof Error ? err.message : String(err)
+    );
+
+    if (isExpiredDelta && syncState?.deltaLink) {
+      await prisma.mailSyncState
+        .update({
+          where: { mailboxEmail },
+          data: { deltaLink: null },
+        })
+        .catch(() => {});
     }
   }
 
-  if (messagesToProcess.length === 0) {
+  if (deltaSucceeded && newDeltaLink) {
+    await prisma.mailSyncState.upsert({
+      where: { mailboxEmail },
+      update: {
+        deltaLink: newDeltaLink,
+        lastSyncedAt: new Date(),
+      },
+      create: {
+        mailboxEmail,
+        deltaLink: newDeltaLink,
+        lastSyncedAt: new Date(),
+      },
+    });
+  }
+
+  // Fallback to unread Inbox query when delta failed or yielded nothing
+  if (!deltaSucceeded || messagesToProcess.length === 0) {
     try {
-      let pageToken: string | undefined = undefined;
+      let nextUrl: string | undefined =
+        `/users/${encodedMailbox}/mailFolders/Inbox/messages?$filter=isRead eq false&$select=id&$top=50`;
       let pageCount = 0;
-      do {
-        const params: gmail_v1.Params$Resource$Users$Messages$List = {
-          userId: "me",
-          q: "is:unread -category:promotions -category:social -category:forums -from:me -from:google.com -from:github.com",
-          ...(pageToken ? { pageToken } : {}),
-        };
-        const res = await gmail.users.messages.list(params);
-        const msgs = (res.data.messages || []).filter((m: { id?: string | null }): m is { id: string } => !!m.id);
+
+      while (nextUrl && pageCount < MAX_PAGES) {
+        const res: GraphMessageListResponse = await graphJson<GraphMessageListResponse>(nextUrl);
+        const msgs = (res.value || []).filter((m): m is { id: string } => Boolean(m.id));
         messagesToProcess.push(...msgs);
-        pageToken = res.data.nextPageToken || undefined;
+        nextUrl = res["@odata.nextLink"];
         pageCount++;
-      } while (pageToken && pageCount < MAX_PAGES);
+      }
     } catch (err: unknown) {
-      console.error("Full inbox query failed:", err instanceof Error ? err.message : String(err));
+      console.error(
+        "[Ingest] Unread Inbox query failed:",
+        err instanceof Error ? err.message : String(err)
+      );
     }
   }
 
@@ -105,11 +192,16 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
   }
 
   // Deduplicate messages to process
-  const uniqueMessageIds = Array.from(new Set(messagesToProcess.map(m => m.id)));
+  const uniqueMessageIds = Array.from(new Set(messagesToProcess.map((m) => m.id)));
 
   for (const msgId of uniqueMessageIds) {
     const existingLock = await prisma.processedMessage.findUnique({ where: { id: msgId } });
-    if (existingLock && (existingLock.status === "COMPLETED" || (existingLock.status === "PROCESSING" && Date.now() - existingLock.lockedAt.getTime() < 5 * 60 * 1000))) {
+    if (
+      existingLock &&
+      (existingLock.status === "COMPLETED" ||
+        (existingLock.status === "PROCESSING" &&
+          Date.now() - existingLock.lockedAt.getTime() < 5 * 60 * 1000))
+    ) {
       continue;
     }
 
@@ -133,105 +225,69 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
     }
 
     try {
-      const fullMsg = await gmail.users.messages.get({ userId: "me", id: msgId, format: "full" });
-      const payload = fullMsg.data.payload;
-      const headers = payload?.headers || [];
+      const fullMsg = await graphJson<GraphMessage>(
+        `/users/${encodedMailbox}/messages/${encodeURIComponent(msgId)}?$select=${MESSAGE_SELECT}`
+      );
 
-      let fromHeader = "";
-      let subject = "(No Subject)";
-      let messageId = "";
+      const senderEmail = (fullMsg.from?.emailAddress?.address || "").trim().toLowerCase();
+      const senderName = (fullMsg.from?.emailAddress?.name || senderEmail).trim();
+      const subject = fullMsg.subject || "(No Subject)";
+      const messageId = fullMsg.internetMessageId || "";
+      const toHeader = formatRecipientsHeader(fullMsg.toRecipients);
+      const ccHeader = formatRecipientsHeader(fullMsg.ccRecipients);
+      const bccHeader = formatRecipientsHeader(fullMsg.bccRecipients);
+
       let inReplyTo = "";
       let references = "";
-      let toHeader = "";
-      let ccHeader = "";
-      let bccHeader = "";
       let autoSubmitted = false;
       let isNewsletter = false;
 
-      for (const h of headers) {
+      for (const h of fullMsg.internetMessageHeaders || []) {
         const name = h.name?.toLowerCase();
-        if (name === "from") fromHeader = h.value || "";
-        if (name === "subject") subject = h.value || "";
-        if (name === "message-id") messageId = h.value || "";
         if (name === "in-reply-to") inReplyTo = h.value || "";
         if (name === "references") references = h.value || "";
-        if (name === "to") toHeader = h.value || "";
-        if (name === "cc") ccHeader = h.value || "";
-        if (name === "bcc") bccHeader = h.value || "";
-        if (name === "auto-submitted" && h.value !== "no") autoSubmitted = true;
+        if (name === "auto-submitted" && h.value && h.value.toLowerCase() !== "no") {
+          autoSubmitted = true;
+        }
         if (name === "x-autoreply") autoSubmitted = true;
         if (name === "list-unsubscribe" || name === "list-id") isNewsletter = true;
       }
 
-      const senderMatch = fromHeader.match(/(.*?)\s*<(.+?)>/);
-      let senderName = fromHeader;
-      let senderEmail = fromHeader;
-
-      if (senderMatch && senderMatch[2]) {
-        senderName = senderMatch[1]?.replace(/"/g, "").trim() || senderMatch[2].trim();
-        senderEmail = senderMatch[2].replace(/[<>]/g, "").trim().toLowerCase();
-      } else {
-        senderEmail = senderEmail.replace(/[<>]/g, "").trim().toLowerCase();
-        senderName = senderEmail;
-      }
-
-      const senderLower = (senderName + " " + senderEmail).toLowerCase();
-      
-      const isSystemEmail = senderLower === process.env.DEFAULT_FROM_EMAIL?.toLowerCase() ||
-        senderLower.startsWith("noreply@") ||
-        senderLower.startsWith("no-reply@") ||
-        senderLower.startsWith("donotreply@") ||
-        senderLower.startsWith("mailer-daemon@") ||
-        senderLower.startsWith("notifications@") ||
-        senderLower.startsWith("alert@") ||
-        senderLower.startsWith("support@");
+      const isSystemEmail =
+        !senderEmail ||
+        senderEmail === mailboxLower ||
+        (defaultFromLower !== "" && senderEmail === defaultFromLower) ||
+        senderEmail.startsWith("noreply@") ||
+        senderEmail.startsWith("no-reply@") ||
+        senderEmail.startsWith("donotreply@") ||
+        senderEmail.startsWith("mailer-daemon@") ||
+        senderEmail.startsWith("notifications@") ||
+        senderEmail.startsWith("alert@") ||
+        senderEmail.startsWith("support@");
 
       // Infinite Loop Protection
-      if (
-        autoSubmitted ||
-        isNewsletter ||
-        isSystemEmail
-      ) {
-        await gmail.users.messages.modify({
-          userId: "me",
-          id: msgId,
-          requestBody: { removeLabelIds: ["UNREAD"] },
+      if (autoSubmitted || isNewsletter || isSystemEmail) {
+        await markMessageRead(mailboxEmail, msgId);
+        await prisma.processedMessage.update({
+          where: { id: msgId },
+          data: { status: "COMPLETED" },
         });
         continue;
       }
 
-      const allExtractedCcs: string[] = [];
-      if (ccHeader) {
-        const ccParts = ccHeader.split(",");
-        for (const part of ccParts) {
-          const match = part.match(/<(.+?)>/);
-          let email = match ? match[1].trim() : part.trim();
-          email = email.toLowerCase().replace(/[<>]/g, "");
-          if (email && !email.includes("support@") && email !== process.env.DEFAULT_FROM_EMAIL) {
-            allExtractedCcs.push(email);
-          }
-        }
-      }
+      const allExtractedCcs = extractRecipientEmails(fullMsg.ccRecipients).filter(
+        (email) =>
+          email &&
+          !email.includes("support@") &&
+          email !== mailboxLower &&
+          email !== defaultFromLower
+      );
 
-      let rawBody = "";
-
-      function extractBody(part: GmailMessagePart) {
-        if (part.parts) {
-          for (const p of part.parts) extractBody(p);
-        } else if (part.body && part.body.data) {
-          const decoded = Buffer.from(part.body.data, "base64url").toString("utf-8");
-          if (part.mimeType === "text/plain") {
-            rawBody += decoded + "\n";
-          } else if (part.mimeType === "text/html" && !rawBody) {
-            let clean = decoded.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "");
-            clean = clean.replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "");
-            clean = clean.replace(/<[^>]+>/g, " ");
-            rawBody += clean + "\n";
-          }
-        }
-      }
-
-      if (payload) extractBody(payload);
+      const rawContent = fullMsg.body?.content || "";
+      const rawBody =
+        fullMsg.body?.contentType?.toLowerCase() === "text"
+          ? rawContent
+          : stripHtmlToText(rawContent);
 
       let cleanedBody = trimIncomingEmail(rawBody);
       // Stop extraction at `--` signatures
@@ -265,7 +321,10 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
         const projectWithDomain = allProjects.find((p) =>
           p.domains.some((d) => {
             const lowerDbDomain = d.domain.toLowerCase();
-            return lowerDbDomain === lowerExtractedDomain || lowerExtractedDomain.endsWith("." + lowerDbDomain);
+            return (
+              lowerDbDomain === lowerExtractedDomain ||
+              lowerExtractedDomain.endsWith("." + lowerDbDomain)
+            );
           })
         );
 
@@ -290,16 +349,27 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
       });
 
       if (matchedProject.contractEnd && new Date() > new Date(matchedProject.contractEnd)) {
-        console.log(`[Ingest] Rejected ticket from User ID: ${user.id} - Project contract expired`);
+        console.log(
+          `[Ingest] Rejected ticket from User ID: ${user.id} - Project contract expired`
+        );
 
         try {
           const deterministicMessageId = `expiration-${msgId}@ticketflow.local`;
-          const existingMsgs = await gmail.users.messages.list({
-            userId: "me",
-            q: `rfc822msgid:${deterministicMessageId}`,
-          });
+          let alreadySent = false;
 
-          if (!existingMsgs.data.messages || existingMsgs.data.messages.length === 0) {
+          try {
+            const filter = encodeURIComponent(
+              `internetMessageId eq '<${deterministicMessageId}>'`
+            );
+            const existingMsgs = await graphJson<GraphMessageListResponse>(
+              `/users/${encodedMailbox}/mailFolders/SentItems/messages?$filter=${filter}&$select=id&$top=1`
+            );
+            alreadySent = Boolean(existingMsgs.value && existingMsgs.value.length > 0);
+          } catch {
+            // Proceed if SentItems filter is unavailable; ProcessedMessage lock still prevents duplicates
+          }
+
+          if (!alreadySent) {
             const rendered = EmailTemplates.renderProjectExpiration(
               {
                 projectName: matchedProject.name,
@@ -309,27 +379,27 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
               matchedProject.expirationBody || undefined
             );
 
-            const fromAddress = process.env.GOOGLE_EMAIL || process.env.DEFAULT_FROM_EMAIL || "support@ticketflow.com";
-            const encodedMessage = buildMimeMessage(senderEmail, `"TicketFlow" <${fromAddress}>`, rendered, { messageId: deterministicMessageId });
-
-            await gmail.users.messages.send({
-              userId: "me",
-              requestBody: { raw: encodedMessage },
+            await sendSystemEmail({
+              to: senderEmail,
+              fromName: "TicketFlow",
+              subject: rendered.subject,
+              html: rendered.html,
+              plainText: rendered.plainText,
+              messageId: deterministicMessageId,
             });
             await new Promise((resolve) => setTimeout(resolve, 500));
           }
         } catch (emailErr: unknown) {
-          console.error(`[Ingest] Failed to send expiration email to User ID: ${user.id}`, emailErr);
+          console.error(
+            `[Ingest] Failed to send expiration email to User ID: ${user.id}`,
+            emailErr
+          );
         }
 
         try {
-          await gmail.users.messages.modify({
-            userId: "me",
-            id: msgId,
-            requestBody: { removeLabelIds: ["UNREAD"] },
-          });
+          await markMessageRead(mailboxEmail, msgId);
         } catch (err: unknown) {
-          console.error("Failed to remove UNREAD label", err);
+          console.error("Failed to mark message as read", err);
         }
 
         await prisma.processedMessage.update({
@@ -340,7 +410,7 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
         continue;
       }
 
-      const googleThreadId = fullMsg.data.threadId;
+      const conversationId = fullMsg.conversationId || null;
       const cleanMessageId = normalizeMessageId(messageId) || "";
 
       let matchedTicket = null;
@@ -351,8 +421,8 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
 
       const orConditions: Prisma.TicketWhereInput[] = [];
 
-      if (googleThreadId) {
-        orConditions.push({ threadId: googleThreadId });
+      if (conversationId) {
+        orConditions.push({ threadId: conversationId });
       }
       if (refs.length > 0) {
         orConditions.push({
@@ -373,7 +443,7 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
           include: {
             assignedTo: { select: { email: true } },
             createdBy: { select: { email: true } },
-            messages: { select: { messageId: true }, orderBy: { createdAt: 'desc' } },
+            messages: { select: { messageId: true }, orderBy: { createdAt: "desc" } },
           },
         });
       }
@@ -401,15 +471,17 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
             subjectOverride: rendered.subject,
           });
 
-          await gmail.users.messages.modify({
-            userId: "me",
-            id: msgId,
-            requestBody: { removeLabelIds: ["UNREAD"] },
+          await markMessageRead(mailboxEmail, msgId);
+          await prisma.processedMessage.update({
+            where: { id: msgId },
+            data: { status: "COMPLETED" },
           });
           continue;
         }
 
-        const updatedCcEmails = Array.from(new Set([...matchedTicket.ccEmails, ...allExtractedCcs]));
+        const updatedCcEmails = Array.from(
+          new Set([...matchedTicket.ccEmails, ...allExtractedCcs])
+        );
 
         await prisma.ticketMessage.create({
           data: {
@@ -429,69 +501,54 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
           data: {
             lastActivityAt: new Date(),
             ccEmails: updatedCcEmails,
-            ...(googleThreadId && !matchedTicket.threadId ? { threadId: googleThreadId } : {}),
+            ...(conversationId && !matchedTicket.threadId ? { threadId: conversationId } : {}),
           },
         });
 
         const recipientsToEcho: string[] = [...updatedCcEmails];
         if (matchedTicket.assignedToId) {
-          const user = await prisma.user.findUnique({ where: { id: matchedTicket.assignedToId } });
-          if (user && user.email && user.email !== senderEmail) {
-            recipientsToEcho.push(user.email);
+          const assignedUser = await prisma.user.findUnique({
+            where: { id: matchedTicket.assignedToId },
+          });
+          if (assignedUser && assignedUser.email && assignedUser.email !== senderEmail) {
+            recipientsToEcho.push(assignedUser.email);
           }
         }
 
-        const creator = await prisma.user.findUnique({ where: { id: matchedTicket.createdById } });
+        const creator = await prisma.user.findUnique({
+          where: { id: matchedTicket.createdById },
+        });
         if (creator && creator.email && creator.email !== senderEmail) {
           recipientsToEcho.push(creator.email);
         }
 
-        const directRecipients = new Set(
-          [
-            ...toHeader.split(",").map((e) => {
-              const match = e.match(/<(.+?)>/);
-              return (match ? match[1] : e).toLowerCase().replace(/[<>]/g, "").trim();
-            }),
-            ...ccHeader.split(",").map((e) => {
-              const match = e.match(/<(.+?)>/);
-              return (match ? match[1] : e).toLowerCase().replace(/[<>]/g, "").trim();
-            }),
-          ].filter(Boolean)
-        );
-
-        const systemEmail = (process.env.GOOGLE_EMAIL || process.env.DEFAULT_FROM_EMAIL || "support@ticketflow.com").toLowerCase();
+        const directRecipients = new Set([
+          ...extractRecipientEmails(fullMsg.toRecipients),
+          ...extractRecipientEmails(fullMsg.ccRecipients),
+        ]);
 
         const finalEchoRecipients = Array.from(new Set(recipientsToEcho)).filter(
-          (e) => e !== senderEmail && e !== systemEmail && !e.includes("support@") && !directRecipients.has(e)
+          (e) =>
+            e !== senderEmail &&
+            e !== mailboxLower &&
+            e !== defaultFromLower &&
+            !e.includes("support@") &&
+            !directRecipients.has(e)
         );
 
         if (finalEchoRecipients.length > 0) {
-          const fromAddress = systemEmail;
           const attributedPlainText = `[Reply from: ${senderEmail} via TicketFlow]\n\n${cleanedBody}`;
           const attributedHtml = `<p style="color: #666; font-size: 0.9em; margin-bottom: 15px;">[Reply from: <strong>${escapeHtml(senderEmail)}</strong> via TicketFlow]</p><p>${escapeHtml(cleanedBody).replace(/\n/g, "<br/>")}</p>`;
 
-          const renderedEmail = {
-            subject: subject,
+          await sendSystemEmail({
+            to: finalEchoRecipients.join(", "),
+            fromName: "TicketFlow",
+            subject,
             html: attributedHtml,
             plainText: attributedPlainText,
-          };
-
-          const encodedMessage = buildMimeMessage(
-            finalEchoRecipients.join(", "),
-            `"TicketFlow" <${fromAddress}>`,
-            renderedEmail,
-            {
-              inReplyTo: messageId,
-              references: [inReplyTo, messageId].filter(Boolean).join(" "),
-            }
-          );
-
-          await gmail.users.messages.send({
-            userId: "me",
-            requestBody: {
-              raw: encodedMessage,
-              threadId: googleThreadId || undefined,
-            },
+            inReplyTo: messageId || undefined,
+            references: [inReplyTo, messageId].filter(Boolean).join(" ") || undefined,
+            threadId: conversationId || undefined,
           });
         }
 
@@ -502,11 +559,7 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
 
         broadcastTicketMutation(matchedTicket.id, "MESSAGE_ADDED");
 
-        await gmail.users.messages.modify({
-          userId: "me",
-          id: msgId,
-          requestBody: { removeLabelIds: ["UNREAD"] },
-        });
+        await markMessageRead(mailboxEmail, msgId);
 
         processedTickets.push({
           ticketId: matchedTicket.id,
@@ -532,7 +585,7 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
             createdById: user.id,
             projectId: matchedProject.id,
             contactEmail: senderEmail,
-            threadId: googleThreadId || null,
+            threadId: conversationId,
             messageId: cleanMessageId || null,
             ccEmails: Array.from(new Set(allExtractedCcs)),
           },
@@ -541,9 +594,7 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
 
         // NOTE: We intentionally do NOT create a TicketMessage here.
         // The opening email body is stored in ticket.description and displayed
-        // in the "Original Issue" card on the detail page. Creating a message
-        // here was causing the description to appear as a duplicate CLIENT
-        // reply/bubble in the conversation timeline.
+        // in the "Original Issue" card on the detail page.
 
         return newTicket;
       });
@@ -555,7 +606,7 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
         projectName: ticket.project?.name || "Unknown Project",
         ticketId: ticket.id,
         messageId: messageId || undefined,
-        threadId: googleThreadId || undefined,
+        threadId: conversationId || undefined,
       }).catch((err: unknown) => console.error("Failed to send new ticket email", err));
 
       revalidatePath("/tickets");
@@ -563,11 +614,7 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
       revalidateTag(`ticket-${ticket.id}`, "max");
       broadcastTicketCreated(ticket.id);
 
-      await gmail.users.messages.modify({
-        userId: "me",
-        id: msgId,
-        requestBody: { removeLabelIds: ["UNREAD"] },
-      });
+      await markMessageRead(mailboxEmail, msgId);
 
       processedTickets.push({
         ticketId: ticket.id,
@@ -581,7 +628,10 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
         data: { status: "COMPLETED" },
       });
     } catch (err: unknown) {
-      console.error(`[Ingest] Error processing message ${msgId}. Continuing to next message.`, err);
+      console.error(
+        `[Ingest] Error processing message ${msgId}. Continuing to next message.`,
+        err
+      );
       try {
         await prisma.processedMessage.update({
           where: { id: msgId },

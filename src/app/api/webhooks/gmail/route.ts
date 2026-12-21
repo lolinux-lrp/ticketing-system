@@ -1,77 +1,75 @@
-import { NextRequest, NextResponse } from "next/server";
-import { PubSubPushPayload, PubSubDecodedData } from "@/types/gmail";
+import { NextRequest, NextResponse, after } from "next/server";
+import { GraphNotificationPayload } from "@/types/gmail";
 import { processIncomingEmails } from "@/services/email-ingestion.service";
-import { after } from "next/server";
-import crypto from "crypto";
-import { OAuth2Client } from "google-auth-library";
+import { extractValidationToken, verifyGraphClientState } from "@/lib/graph-webhook";
+import { prisma } from "@/lib/prisma";
+import { getMailboxEmail } from "@/lib/microsoft-graph";
 
 export async function POST(req: NextRequest) {
   try {
-    if (!process.env.CRON_SECRET) {
-      return new NextResponse("Unauthorized", { status: 401 });
+    // 1. Microsoft Graph subscription validation handshake
+    const validationToken = extractValidationToken(req.nextUrl.searchParams);
+    if (validationToken) {
+      return new NextResponse(validationToken, {
+        status: 200,
+        headers: { "Content-Type": "text/plain" },
+      });
     }
 
-    const authHeader = req.headers.get("authorization") || req.headers.get("Authorization") || "";
-    const expectedSecret = process.env.CRON_SECRET;
-    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+    // 2. Parse change notification payload
+    const body = (await req.json()) as GraphNotificationPayload;
+    const notifications = Array.isArray(body?.value) ? body.value : [];
 
-    let isAuthorized = false;
+    if (notifications.length === 0) {
+      return new NextResponse("Bad Request: Missing notifications", { status: 400 });
+    }
 
-    // Strategy 1: Static Secret
-    const a = Buffer.from(token, "utf8");
-    const b = Buffer.from(expectedSecret, "utf8");
-    if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-      isAuthorized = true;
-    } else {
-      // Strategy 2: Google OIDC
-      try {
-        const authClient = new OAuth2Client();
-        await authClient.verifyIdToken({ idToken: token });
-        isAuthorized = true;
-      } catch (err: unknown) {
-        console.error("Failed to verify OIDC token:", err);
+    // 3. Resolve expected clientState (env var or persisted MailSyncState)
+    let expectedClientState = process.env.MICROSOFT_WEBHOOK_CLIENT_STATE?.trim() || null;
+    if (!expectedClientState) {
+      const mailboxEmail = getMailboxEmail();
+      if (mailboxEmail) {
+        const state = await prisma.mailSyncState.findUnique({
+          where: { mailboxEmail },
+          select: { clientState: true },
+        });
+        expectedClientState = state?.clientState || null;
       }
     }
 
-    if (!isAuthorized) {
+    if (!expectedClientState) {
       return new NextResponse("Unauthorized", { status: 401 });
     }
 
-    const body = (await req.json()) as PubSubPushPayload;
+    const validNotifications = notifications.filter((item) =>
+      verifyGraphClientState(item.clientState, expectedClientState)
+    );
 
-    if (!body?.message?.data) {
-      return new NextResponse("Bad Request: Missing data", { status: 400 });
+    if (validNotifications.length === 0) {
+      return new NextResponse("Unauthorized", { status: 401 });
     }
 
-    const decodedStr = Buffer.from(body.message.data, "base64").toString("utf-8");
-    const data = JSON.parse(decodedStr) as PubSubDecodedData;
+    const hintedMessageIds = validNotifications
+      .map((item) => item.resourceData?.id)
+      .filter((id): id is string => Boolean(id));
 
-    if (!data.historyId || !data.emailAddress) {
-      return new NextResponse("Bad Request: Invalid payload", { status: 400 });
-    }
-
-    // Next.js 15+ after() ensures background execution completes without blocking the response
-    if (typeof after === "function") {
-      after(() => {
-        processIncomingEmails(data.historyId).catch((err: unknown) => {
-          console.error(
-            "Webhook background processing error:",
-            err instanceof Error ? err.message : "Unknown error"
-          );
-        });
-      });
-    } else {
-      // Fallback for environments without next/server after()
-      void processIncomingEmails(data.historyId).catch((err: unknown) => {
+    // 4. Trigger delta sync asynchronously and return 202 immediately
+    const runSync = () => {
+      processIncomingEmails(hintedMessageIds).catch((err: unknown) => {
         console.error(
           "Webhook background processing error:",
           err instanceof Error ? err.message : "Unknown error"
         );
       });
+    };
+
+    if (typeof after === "function") {
+      after(runSync);
+    } else {
+      void runSync();
     }
 
-    // Instant 200 response to satisfy Google Cloud Pub/Sub's 10-second timeout
-    return new NextResponse("OK", { status: 200 });
+    return new NextResponse(null, { status: 202 });
   } catch (error: unknown) {
     console.error(
       "Webhook payload decoding error:",

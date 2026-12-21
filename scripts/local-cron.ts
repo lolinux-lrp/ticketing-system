@@ -109,19 +109,19 @@ async function runGmailWatch() {
     const { statusCode, body } = await poll("/api/gmail/watch");
     if (statusCode === 200) {
       try {
-        const parsed = JSON.parse(body) as { historyId?: string; expiration?: string };
-        const expiresAt = parsed.expiration
-          ? new Date(Number(parsed.expiration)).toISOString()
-          : "unknown";
-        console.log(`[cron] gmail/watch renewed — expires ${expiresAt}`);
+        const parsed = JSON.parse(body) as { subscriptionId?: string; expiration?: string };
+        const parsedDate = parsed.expiration ? new Date(parsed.expiration) : null;
+        const expiresAt =
+          parsedDate && !isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : "unknown";
+        console.log(`[cron] mail subscription renewed — expires ${expiresAt}`);
       } catch {
-        console.log("[cron] gmail/watch renewed OK");
+        console.log("[cron] mail subscription renewed OK");
       }
     } else {
-      console.error(`[cron] gmail/watch FAILED ${statusCode}:`, body.slice(0, 200));
+      console.error(`[cron] mail subscription FAILED ${statusCode}:`, body.slice(0, 200));
     }
   } catch (err) {
-    console.error("[cron] gmail/watch ERROR:", (err as Error).message);
+    console.error("[cron] mail subscription ERROR:", (err as Error).message);
   }
 }
 

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { google } from 'googleapis';
 import { prisma } from '@/lib/prisma';
-import { EmailTemplates, buildMimeMessage } from '@/lib/email-templates';
+import { EmailTemplates } from '@/lib/email-templates';
+import { sendSystemEmail } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,21 +31,7 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
     }
-    
-    // Auth Gmail API
-    const oauth2Client = new google.auth.OAuth2(
-      process.env.GOOGLE_CLIENT_ID,
-      process.env.GOOGLE_CLIENT_SECRET
-    );
-    
-    const refreshToken = process.env.GMAIL_REFRESH_TOKEN || process.env.GOOGLE_REFRESH_TOKEN;
-    if (!refreshToken) {
-      throw new Error("Missing Gmail refresh token in environment");
-    }
 
-    oauth2Client.setCredentials({ refresh_token: refreshToken });
-    const gmail = google.gmail({ version: 'v1', auth: oauth2Client });
-    const fromAddress = process.env.GOOGLE_EMAIL || process.env.DEFAULT_FROM_EMAIL || "support@ticketflow.com";
     const execEscalationEmails = (process.env.EXEC_ESCALATION_EMAIL || '').split(',').map(e => e.trim()).filter(e => e).join(', ');
     const excludedEmails = (process.env.SLA_EXCLUDED_EMAILS || '').split(',').map(e => e.trim()).filter(e => e);
 
@@ -95,8 +81,13 @@ export async function GET(req: NextRequest) {
               priority: ticket.priority,
               hoursOpen: createdHrs.toFixed(1)
             });
-            const encodedMessage = buildMimeMessage(adminEmails.join(', '), `"TicketFlow SLA" <${fromAddress}>`, rendered);
-            await gmail.users.messages.send({ userId: 'me', requestBody: { raw: encodedMessage } });
+            await sendSystemEmail({
+              to: adminEmails.join(', '),
+              fromName: 'TicketFlow SLA',
+              subject: rendered.subject,
+              html: rendered.html,
+              plainText: rendered.plainText,
+            });
             await new Promise(resolve => setTimeout(resolve, 500));
           }
             
@@ -117,8 +108,13 @@ export async function GET(req: NextRequest) {
                 priority: ticket.priority,
                 hoursOpen: createdHrs.toFixed(1)
               });
-              const encodedMessage = buildMimeMessage(execEscalationEmails, `"TicketFlow Exec Alerts" <${fromAddress}>`, rendered);
-              await gmail.users.messages.send({ userId: 'me', requestBody: { raw: encodedMessage } });
+              await sendSystemEmail({
+                to: execEscalationEmails,
+                fromName: 'TicketFlow Exec Alerts',
+                subject: rendered.subject,
+                html: rendered.html,
+                plainText: rendered.plainText,
+              });
               await new Promise(resolve => setTimeout(resolve, 500));
               
               await prisma.ticket.update({

@@ -1,9 +1,50 @@
-import { gmail_v1 } from 'googleapis';
+export interface GraphEmailAddress {
+  name?: string;
+  address?: string;
+}
 
-export type GmailMessage = gmail_v1.Schema$Message;
-export type GmailMessagePart = gmail_v1.Schema$MessagePart;
-export type GmailMessagePartHeader = gmail_v1.Schema$MessagePartHeader;
-export type GmailHistory = gmail_v1.Schema$History;
+export interface GraphRecipient {
+  emailAddress?: GraphEmailAddress;
+}
+
+export interface GraphInternetMessageHeader {
+  name?: string;
+  value?: string;
+}
+
+export interface GraphMessage {
+  id: string;
+  subject?: string | null;
+  from?: GraphRecipient | null;
+  toRecipients?: GraphRecipient[];
+  ccRecipients?: GraphRecipient[];
+  bccRecipients?: GraphRecipient[];
+  internetMessageId?: string | null;
+  conversationId?: string | null;
+  isRead?: boolean;
+  body?: {
+    contentType?: "text" | "html" | string;
+    content?: string;
+  } | null;
+  internetMessageHeaders?: GraphInternetMessageHeader[];
+  "@removed"?: { reason?: string };
+}
+
+export interface GraphNotificationItem {
+  subscriptionId?: string;
+  changeType?: string;
+  clientState?: string;
+  resource?: string;
+  resourceData?: {
+    id?: string;
+    "@odata.type"?: string;
+    "@odata.id"?: string;
+  };
+}
+
+export interface GraphNotificationPayload {
+  value?: GraphNotificationItem[];
+}
 
 export interface ProcessedTicketResult {
   ticketId: string;
@@ -17,28 +58,9 @@ export interface EmailIngestionResult {
   newTickets: ProcessedTicketResult[];
 }
 
-export interface PubSubPushPayload {
-  message: {
-    data: string;
-    messageId: string;
-    publishTime: string;
-  };
-  subscription: string;
-}
-
-export interface PubSubDecodedData {
-  emailAddress: string;
-  historyId: string | number;
-}
-
-export interface GmailWatchResponse {
-  historyId: string;
-  expiration: string;
-}
-
 export interface WatchOperationResult {
   success: boolean;
-  historyId?: string;
+  subscriptionId?: string;
   expiration?: string;
   error?: string;
 }
