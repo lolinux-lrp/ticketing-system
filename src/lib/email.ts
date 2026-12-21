@@ -1,5 +1,5 @@
 import nodemailer from "nodemailer";
-import { google } from "googleapis";
+import { isGraphMailConfigured, sendGraphMimeMail } from "@/lib/microsoft-graph";
 
 const APP_BASE_URL = process.env.APP_BASE_URL;
 if (!APP_BASE_URL) {
@@ -165,7 +165,7 @@ export function buildTicketRecipients(
   additionalCc: string[] = []
 ): TicketRecipients {
   const systemEmail = sanitizeEmailAddress(
-    (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL || '').toLowerCase()
+    (process.env.MICROSOFT_MAILBOX_EMAIL || DEFAULT_FROM_EMAIL || '').toLowerCase()
   );
 
   const to = sanitizeEmailAddress(clientEmail);
@@ -221,45 +221,34 @@ interface NodemailerMail {
 }
 
 function createTransport() {
-  if (process.env.GOOGLE_EMAIL && (process.env.GOOGLE_REFRESH_TOKEN || process.env.GMAIL_REFRESH_TOKEN)) {
+  if (isGraphMailConfigured()) {
     return nodemailer.createTransport({
-      name: 'GmailAPI',
+      name: 'MicrosoftGraphAPI',
       version: '1.0.0',
       send: (mail: unknown, callback: (err: Error | null, info?: unknown) => void) => {
         const customMail = mail as NodemailerMail;
-        const oauth2Client = new google.auth.OAuth2(
-          process.env.GOOGLE_CLIENT_ID,
-          process.env.GOOGLE_CLIENT_SECRET
-        );
-        const refreshToken = process.env.GMAIL_REFRESH_TOKEN || process.env.GOOGLE_REFRESH_TOKEN;
-        oauth2Client.setCredentials({ refresh_token: refreshToken });
-        const gmail = google.gmail({ version: 'v1', auth: oauth2Client });
 
         customMail.message.build((err: Error | null, messageData: Buffer) => {
           if (err) return callback(err, null);
-          const encodedMessage = messageData
-            .toString('base64')
-            .replace(/\+/g, '-')
-            .replace(/\//g, '_')
-            .replace(/=+$/, '');
-            
-          gmail.users.messages.send({
-            userId: 'me',
-            requestBody: { 
-              raw: encodedMessage,
-              threadId: customMail.data.threadId || undefined 
-            }
-          }).then(res => {
-            callback(null, {
-              envelope: customMail.message.getEnvelope(),
-              messageId: (customMail.message.getHeader('message-id') as string) || res.data.id,
-              threadId: res.data.threadId
+
+          sendGraphMimeMail(messageData)
+            .then(() => {
+              const messageIdHeader = customMail.message.getHeader('message-id');
+              const messageId = Array.isArray(messageIdHeader)
+                ? messageIdHeader[0]
+                : messageIdHeader;
+
+              callback(null, {
+                envelope: customMail.message.getEnvelope(),
+                messageId,
+                threadId: customMail.data.threadId || undefined,
+              });
+            })
+            .catch((sendErr) => {
+              callback(sendErr instanceof Error ? sendErr : new Error(String(sendErr)));
             });
-          }).catch(sendErr => {
-            callback(sendErr instanceof Error ? sendErr : new Error(String(sendErr)));
-          });
         });
-      }
+      },
     });
   }
 
@@ -271,6 +260,67 @@ function createTransport() {
       pass: process.env.SMTP_PASSWORD,
     },
   });
+}
+
+export interface SystemEmailOptions {
+  to: string;
+  fromName?: string;
+  subject: string;
+  html: string;
+  plainText: string;
+  cc?: string;
+  bcc?: string;
+  inReplyTo?: string;
+  references?: string;
+  messageId?: string;
+  threadId?: string;
+}
+
+/**
+ * Sends a transactional/system email (SLA alerts, expiration notices, CC echoes)
+ * through the configured Graph or SMTP transport.
+ */
+export async function sendSystemEmail({
+  to,
+  fromName = "TicketFlow",
+  subject,
+  html,
+  plainText,
+  cc,
+  bcc,
+  inReplyTo,
+  references,
+  messageId,
+  threadId,
+}: SystemEmailOptions): Promise<{ messageId?: string; threadId?: string }> {
+  const transport = createTransport();
+  const fromAddress = (process.env.MICROSOFT_MAILBOX_EMAIL || DEFAULT_FROM_EMAIL) as string;
+
+  const info = await transport.sendMail({
+    to,
+    cc: cc || undefined,
+    bcc: bcc || undefined,
+    from: { name: fromName, address: fromAddress },
+    subject,
+    text: plainText,
+    html,
+    inReplyTo: sanitizeMessageId(inReplyTo),
+    references: references
+      ? constructThreadHeaders(
+          references
+            .split(/\s+/)
+            .map((r) => sanitizeMessageId(r))
+            .filter((r): r is string => Boolean(r))
+        )
+      : undefined,
+    messageId: sanitizeMessageId(messageId),
+    threadId,
+  } as nodemailer.SendMailOptions & { threadId?: string });
+
+  return {
+    messageId: normalizeMessageId(info.messageId),
+    threadId: (info as nodemailer.SentMessageInfo & { threadId?: string }).threadId || threadId,
+  };
 }
 
 interface InviteEmailOptions {
@@ -311,7 +361,7 @@ export async function sendInviteEmail({ name, email, role, signupUrl, isUpgrade 
     to: email,
     from: {
       name: "TicketFlow",
-      address: (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL) as string
+      address: (process.env.MICROSOFT_MAILBOX_EMAIL || DEFAULT_FROM_EMAIL) as string
     },
     subject,
     text: textBody,
@@ -339,7 +389,7 @@ export async function sendTicketAssignmentEmail({
   const ticketUrl = `${APP_BASE_URL}/tickets/${ticketId}`;
   const from = {
     name: "TicketFlow",
-    address: (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL) as string
+    address: (process.env.MICROSOFT_MAILBOX_EMAIL || DEFAULT_FROM_EMAIL) as string
   };
 
   await transport.sendMail({
@@ -395,7 +445,7 @@ export async function sendNewTicketNotification({
   const ticketUrl = `${APP_BASE_URL}/tickets/${ticketId}`;
   const from = {
     name: "TicketFlow",
-    address: (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL) as string,
+    address: (process.env.MICROSOFT_MAILBOX_EMAIL || DEFAULT_FROM_EMAIL) as string,
   };
 
   // Enforce To: Client / Cc: User + other stakeholders
@@ -469,7 +519,7 @@ export async function sendTicketReplyEmail({
   const transport = createTransport();
   const from = {
     name: "TicketFlow",
-    address: (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL) as string,
+    address: (process.env.MICROSOFT_MAILBOX_EMAIL || DEFAULT_FROM_EMAIL) as string,
   };
 
   const clientEmail = toOverride?.trim() || ticket.contactEmail || ticket.createdBy?.email || "";
@@ -486,7 +536,7 @@ export async function sendTicketReplyEmail({
   );
 
   const systemEmail = sanitizeEmailAddress(
-    (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL || '').toLowerCase()
+    (process.env.MICROSOFT_MAILBOX_EMAIL || DEFAULT_FROM_EMAIL || '').toLowerCase()
   );
   const rawBccList = Array.isArray(bcc)
     ? bcc
