@@ -329,13 +329,10 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
             htmlOverride: rendered.html,
             senderName: session.user.name || "TicketFlow Agent",
           });
-          if (messageId || threadId) {
+          if (messageId) {
             await prisma.ticketMessage.update({
               where: { id: message.id },
-              data: { 
-                ...(messageId ? { messageId } : {}),
-                ...(threadId ? { threadId } : {}),
-              },
+              data: { messageId },
             });
           }
           if (threadId) {
@@ -459,13 +456,10 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
           htmlOverride: rendered.html,
           senderName: session.user.name || "TicketFlow Agent",
         });
-        if (messageId || threadId) {
+        if (messageId) {
           await prisma.ticketMessage.update({
             where: { id: message.id },
-            data: { 
-              ...(messageId ? { messageId } : {}),
-              ...(threadId ? { threadId } : {}),
-            },
+            data: { messageId },
           });
         }
         if (threadId) {

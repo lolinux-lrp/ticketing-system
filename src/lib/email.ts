@@ -11,7 +11,7 @@ if (!DEFAULT_FROM_EMAIL) {
   throw new Error("Missing required environment variable: DEFAULT_FROM_EMAIL");
 }
 
-function sanitizeMessageId(id?: string): string | undefined {
+export function sanitizeMessageId(id?: string | null): string | undefined {
   if (!id) return undefined;
   // Strictly sanitize against CRLF/SMTP header injection
   let sanitized = id.replace(/[\r\n]/g, '').trim();
@@ -19,6 +19,16 @@ function sanitizeMessageId(id?: string): string | undefined {
   if (!sanitized.startsWith('<')) sanitized = `<${sanitized}`;
   if (!sanitized.endsWith('>')) sanitized = `${sanitized}>`;
   return sanitized;
+}
+
+/**
+ * Normalizes a Message-ID for database storage and lookup by stripping
+ * CRLF characters, surrounding whitespace, and enclosing angle brackets.
+ */
+export function normalizeMessageId(id?: string | null): string | undefined {
+  if (!id) return undefined;
+  const normalized = id.replace(/[\r\n]/g, '').trim().replace(/^<+|>+$/g, '').trim();
+  return normalized || undefined;
 }
 
 export function sanitizeThreadSubject(title: string): string {
@@ -414,7 +424,7 @@ export async function sendNewTicketNotification({
   } as nodemailer.SendMailOptions & { threadId?: string });
 
   return {
-    messageId: info.messageId,
+    messageId: normalizeMessageId(info.messageId),
     threadId: (info as nodemailer.SentMessageInfo & { threadId?: string }).threadId || threadId,
   };
 }
@@ -438,7 +448,9 @@ export interface TicketReplyEmailOptions {
   messageContent: string;
   senderName: string;
   htmlQuoteBlock?: string;
+  toOverride?: string;
   additionalCc?: string[];
+  bcc?: string | string[];
   htmlOverride?: string;
   subjectOverride?: string;
 }
@@ -448,7 +460,9 @@ export async function sendTicketReplyEmail({
   messageContent,
   senderName,
   htmlQuoteBlock = "",
+  toOverride,
   additionalCc = [],
+  bcc,
   htmlOverride,
   subjectOverride
 }: TicketReplyEmailOptions): Promise<{ messageId?: string; threadId?: string }> {
@@ -458,17 +472,34 @@ export async function sendTicketReplyEmail({
     address: (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL) as string,
   };
 
-  const clientEmail = ticket.contactEmail || ticket.createdBy?.email || "";
+  const clientEmail = toOverride?.trim() || ticket.contactEmail || ticket.createdBy?.email || "";
   if (!clientEmail) {
     throw new Error("Cannot send reply: ticket has no client email.");
   }
 
-  // Enforce To: Client / Cc: User + Stakeholders
+  // Enforce To: Client (or explicit override) / Cc: User + Stakeholders
   const { to, cc } = buildTicketRecipients(
     clientEmail, 
     ticket.assignedTo?.email, 
     ticket.ccEmails, 
     additionalCc
+  );
+
+  const systemEmail = sanitizeEmailAddress(
+    (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL || '').toLowerCase()
+  );
+  const rawBccList = Array.isArray(bcc)
+    ? bcc
+    : typeof bcc === "string"
+      ? bcc.split(",")
+      : [];
+  const cleanBcc = Array.from(
+    new Set(
+      rawBccList
+        .map(sanitizeEmailAddress)
+        .map((e) => e.toLowerCase())
+        .filter((e) => Boolean(e) && e !== systemEmail)
+    )
   );
 
   const subject = subjectOverride || sanitizeThreadSubject(ticket.title);
@@ -503,6 +534,7 @@ export async function sendTicketReplyEmail({
   const info = await transport.sendMail({
     to,
     cc: cc.length > 0 ? cc.join(", ") : undefined,
+    bcc: cleanBcc.length > 0 ? cleanBcc.join(", ") : undefined,
     from,
     subject,
     text: textBody,
@@ -513,7 +545,7 @@ export async function sendTicketReplyEmail({
   } as nodemailer.SendMailOptions & { threadId?: string });
 
   return {
-    messageId: info.messageId,
+    messageId: normalizeMessageId(info.messageId),
     threadId: (info as nodemailer.SentMessageInfo & { threadId?: string }).threadId || ticket.threadId || undefined,
   };
 }

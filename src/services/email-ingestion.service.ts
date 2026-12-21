@@ -2,8 +2,7 @@ import { google, gmail_v1 } from "googleapis";
 import { prisma } from "@/lib/prisma";
 import { Priority, Role, Prisma } from "@prisma/client";
 import { EmailTemplates, buildMimeMessage, escapeHtml } from "@/lib/email-templates";
-import { sendTicketReplyEmail } from "@/lib/email";
-import { sendNewTicketNotification } from "@/lib/email";
+import { sendTicketReplyEmail, sendNewTicketNotification, normalizeMessageId } from "@/lib/email";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { broadcastTicketCreated, broadcastTicketMutation } from "@/lib/realtime/emitter";
 import { trimIncomingEmail } from "@/lib/email-trimmer";
@@ -342,13 +341,13 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
       }
 
       const googleThreadId = fullMsg.data.threadId;
-      const cleanMessageId = messageId.replace(/[<>]/g, "").trim();
+      const cleanMessageId = normalizeMessageId(messageId) || "";
 
       let matchedTicket = null;
 
       const refs = [inReplyTo, ...references.split(/\s+/)]
-        .map((r) => r.replace(/[<>]/g, "").trim())
-        .filter(Boolean);
+        .map((r) => normalizeMessageId(r))
+        .filter((r): r is string => Boolean(r));
 
       const orConditions: Prisma.TicketWhereInput[] = [];
 

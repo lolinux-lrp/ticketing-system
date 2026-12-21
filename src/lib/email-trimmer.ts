@@ -3,11 +3,11 @@ export function trimIncomingEmail(rawText: string): string {
 
   let text = rawText;
 
-  // 1. Strip our outbound delimiter and everything below it
-  const delimiter = "--- Please reply above this line ---";
-  const delimiterIndex = text.indexOf(delimiter);
-  if (delimiterIndex !== -1) {
-    text = text.substring(0, delimiterIndex);
+  // 1. Strip our outbound delimiter (current dashed and legacy plain variants) and everything below it
+  const delimiterRegex = /(?:---\s*)?Please reply above this line(?:\s*---)?/i;
+  const delimiterMatch = text.match(delimiterRegex);
+  if (delimiterMatch && delimiterMatch.index !== undefined) {
+    text = text.substring(0, delimiterMatch.index);
   }
 
   // 2. Strip standard email client quote introductions like "On Jan 1, 2023, person wrote:"

@@ -115,7 +115,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     if (to) {
       let htmlQuoteBlock = "";
       if (ticket.messages.length > 0) {
-        htmlQuoteBlock = `<br/><br/><hr/><div>Please reply above this line</div><hr/><br/>` + 
+        htmlQuoteBlock = `<br/><br/><hr/><div>--- Please reply above this line ---</div><hr/><br/>` + 
           ticket.messages.map(msg => {
             const dateStr = msg.createdAt.toLocaleString("en-US", {
               weekday: "short", month: "short", day: "numeric",
@@ -141,7 +141,9 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           messageContent: content,
           senderName: senderType === TicketMessageSenderType.AGENT ? agentName : senderEmail,
           htmlQuoteBlock,
+          toOverride: to,
           additionalCc: mailerCcList,
+          bcc,
         });
       } catch (err) {
         // Rollback the DB transaction if email fails so it can be retried cleanly

@@ -315,13 +315,10 @@ export async function POST(req: NextRequest) {
           htmlOverride: rendered.html,
           senderName: session.user.name || "TicketFlow Agent",
         });
-        if (messageId || threadId) {
+        if (messageId) {
           await prisma.ticketMessage.update({
             where: { id: message.id },
-            data: { 
-              ...(messageId ? { messageId } : {}),
-              ...(threadId ? { threadId } : {}),
-            },
+            data: { messageId },
           });
         }
         if (!ticketForEmail.threadId && threadId) {
