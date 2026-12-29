@@ -274,26 +274,36 @@ interface InviteEmailOptions {
 export async function sendInviteEmail({ name, email, role, signupUrl, isUpgrade }: InviteEmailOptions) {
   const transport = createTransport();
   const loginUrl = `${APP_BASE_URL}/login`;
-  const finalSignupUrl = signupUrl || `${APP_BASE_URL}/signup`;
+  const finalOnboardingUrl = signupUrl || `${APP_BASE_URL}/signup`;
 
   const subject = isUpgrade
     ? `Your role has been updated to ${role} on TicketFlow`
     : `You've been invited to join TicketFlow as ${role === "ADMIN" ? "an Admin" : "a User"}`;
 
   const textBody = isUpgrade
-    ? `Hello ${name},\n\nYour role on TicketFlow has been upgraded to ${role}.\nSign in at: ${loginUrl}\n`
-    : `Hello ${name},\n\nYou have been invited to TicketFlow as ${role === "ADMIN" ? "an Admin" : "a User"}.\n\nIf you already have a Google account, sign in with Google at:\n${loginUrl}\n\nOr create a password-based account at:\n${finalSignupUrl}\n\nWelcome aboard!`;
+    ? signupUrl
+      ? `Hello ${name},\n\nYour role on TicketFlow has been upgraded to ${role}.\n\nSet your password (link valid for 48 hours) to sign in with email & password:\n${signupUrl}\n\nOr, if you use a Google account with this email, sign in with Google at:\n${loginUrl}\n`
+      : `Hello ${name},\n\nYour role on TicketFlow has been upgraded to ${role}.\nSign in at: ${loginUrl}\n`
+    : `Hello ${name},\n\nYou have been invited to TicketFlow as ${role === "ADMIN" ? "an Admin" : "a User"}.\n\nSet your password (link valid for 48 hours) to sign in with email & password:\n${finalOnboardingUrl}\n\nOr, if you use a Google account with this email, sign in with Google at:\n${loginUrl}\n\nWelcome aboard!`;
 
   const htmlBody = isUpgrade
-    ? `<p>Hello <strong>${name}</strong>,</p>
+    ? signupUrl
+      ? `<p>Hello <strong>${name}</strong>,</p>
+       <p>Your role on TicketFlow has been upgraded to <strong>${role}</strong>.</p>
+       <p>Complete your account access using either option below:</p>
+       <ul>
+         <li><a href="${signupUrl}">Set your password</a> (link valid for 48 hours — required for Outlook / email &amp; password sign-in)</li>
+         <li><a href="${loginUrl}">Sign in with Google</a> (if this email is a Google account)</li>
+       </ul>`
+      : `<p>Hello <strong>${name}</strong>,</p>
        <p>Your role on TicketFlow has been upgraded to <strong>${role}</strong>.</p>
        <p><a href="${loginUrl}">Sign in to TicketFlow</a></p>`
     : `<p>Hello <strong>${name}</strong>,</p>
        <p>You have been invited to TicketFlow as <strong>${role === "ADMIN" ? "an Admin" : "a User"}</strong>.</p>
        <p>You can sign in using:</p>
        <ul>
-         <li><a href="${loginUrl}">Sign in with Google</a> (if you have a Google account)</li>
-         <li><a href="${finalSignupUrl}">Create a password-based account</a></li>
+         <li><a href="${finalOnboardingUrl}">Set your password</a> (link valid for 48 hours — for Outlook / email &amp; password sign-in)</li>
+         <li><a href="${loginUrl}">Sign in with Google</a> (if this email is a Google account)</li>
        </ul>
        <p>Welcome aboard!</p>`;
 

@@ -5,10 +5,63 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { loginSchema } from "@/lib/validations/auth";
-import type { Adapter } from "next-auth/adapters";
+import type { Adapter, AdapterUser } from "next-auth/adapters";
+
+const baseAdapter = PrismaAdapter(prisma) as Adapter;
+
+const normalizedAdapter: Adapter = {
+    ...baseAdapter,
+    async getUserByEmail(rawEmail): Promise<AdapterUser | null> {
+        const normalizedEmail = rawEmail.trim().toLowerCase();
+        if (baseAdapter.getUserByEmail) {
+            const exact = await baseAdapter.getUserByEmail(normalizedEmail);
+            if (exact) return exact;
+        }
+        const found = await prisma.user.findFirst({
+            where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+        });
+        if (!found || !found.email) return null;
+        return {
+            id: found.id,
+            name: found.name,
+            email: found.email.trim().toLowerCase(),
+            emailVerified: found.emailVerified,
+            image: found.image,
+            role: found.role,
+        };
+    },
+    async createUser(data: Omit<AdapterUser, "id">): Promise<AdapterUser> {
+        const normalizedEmail = data.email.trim().toLowerCase();
+        const created = await prisma.user.create({
+            data: {
+                name: data.name ?? null,
+                email: normalizedEmail,
+                image: data.image ?? null,
+                emailVerified: data.emailVerified ?? null,
+            },
+        });
+        return {
+            id: created.id,
+            name: created.name,
+            email: created.email ?? normalizedEmail,
+            emailVerified: created.emailVerified,
+            image: created.image,
+            role: created.role,
+        };
+    },
+};
+
+async function findUserByNormalizedEmail(rawEmail: string) {
+    const normalizedEmail = rawEmail.trim().toLowerCase();
+    const exact = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+    if (exact) return exact;
+    return prisma.user.findFirst({
+        where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+    });
+}
 
 export const authOptions: NextAuthOptions = {
-    adapter: PrismaAdapter(prisma) as Adapter,
+    adapter: normalizedAdapter,
     session: {
         strategy: "jwt",
     },
@@ -32,18 +85,24 @@ export const authOptions: NextAuthOptions = {
 
                 const { email, password } = result.data;
 
-                if (!email) {
+                const normalizedEmail = email.trim().toLowerCase();
+                if (!normalizedEmail) {
                     throw new Error("Email is required for authentication");
                 }
 
-                const user = await prisma.user.findUnique({ where: { email } });
+                const user = await findUserByNormalizedEmail(normalizedEmail);
 
                 if (!user || !user.password || user.deletedAt) return null;
 
                 const isValidPassword = await bcrypt.compare(password, user.password);
                 if (!isValidPassword) return null;
 
-                return { id: user.id, name: user.name, email: user.email, role: user.role };
+                return {
+                    id: user.id,
+                    name: user.name,
+                    email: user.email ? user.email.trim().toLowerCase() : normalizedEmail,
+                    role: user.role,
+                };
             },
         }),
     ],
@@ -54,12 +113,20 @@ export const authOptions: NextAuthOptions = {
                     throw new Error("Authentication failed: Provider did not return an email address.");
                 }
 
-                // Fresh login — look up the user strictly by email to get their DB id + role.
-                // This is the single source of truth and prevents any token cross-contamination.
-                const dbUser = await prisma.user.findUnique({
-                    where: { email: user.email },
+                const normalizedEmail = user.email.trim().toLowerCase();
+
+                // Fresh login — look up the user strictly by normalized email (with case-insensitive fallback for legacy rows)
+                // to get their DB id + role. This is the single source of truth and prevents any token cross-contamination.
+                const exactUser = await prisma.user.findUnique({
+                    where: { email: normalizedEmail },
                     select: { id: true, role: true, email: true, deletedAt: true },
                 });
+                const dbUser =
+                    exactUser ??
+                    (await prisma.user.findFirst({
+                        where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+                        select: { id: true, role: true, email: true, deletedAt: true },
+                    }));
 
                 if (!dbUser || dbUser.deletedAt) {
                     // Brand-new OAuth user: the adapter may not have committed them yet.

@@ -12,10 +12,20 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const setPasswordHref = email.trim()
+    ? `/set-password?email=${encodeURIComponent(email.trim().toLowerCase())}`
+    : "/set-password";
+
   async function handlePasswordSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError(""); setLoading(true);
-    const result = await signIn("credentials", { email, password, redirect: false });
+    setError("");
+    setLoading(true);
+    const normalizedEmail = email.trim().toLowerCase();
+    const result = await signIn("credentials", {
+      email: normalizedEmail,
+      password,
+      redirect: false,
+    });
     setLoading(false);
     if (result?.error) { setError("Invalid email or password."); return; }
     router.push("/dashboard");
@@ -144,12 +154,20 @@ export default function LoginPage() {
             Sign in with Google
           </button>
 
-          <p className="text-xs text-center pt-1" style={{ color: "var(--text-muted)" }}>
-            Don&apos;t have an account?{" "}
-            <Link href="/signup" style={{ color: "var(--brand)", fontWeight: 500 }}>
-              Sign up
-            </Link>
-          </p>
+          <div className="space-y-1.5 pt-1">
+            <p className="text-xs text-center" style={{ color: "var(--text-muted)" }}>
+              Don&apos;t have an account?{" "}
+              <Link href="/signup" style={{ color: "var(--brand)", fontWeight: 500 }}>
+                Sign up
+              </Link>
+            </p>
+            <p className="text-xs text-center" style={{ color: "var(--text-muted)" }}>
+              Invited by an admin?{" "}
+              <Link href={setPasswordHref} style={{ color: "var(--brand)", fontWeight: 500 }}>
+                Set your password
+              </Link>
+            </p>
+          </div>
         </form>
       </div>
     </div>

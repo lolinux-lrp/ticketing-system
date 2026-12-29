@@ -175,6 +175,7 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
         senderEmail = senderEmail.replace(/[<>]/g, "").trim().toLowerCase();
         senderName = senderEmail;
       }
+      senderEmail = senderEmail.trim().toLowerCase();
 
       const senderLower = (senderName + " " + senderEmail).toLowerCase();
       
@@ -284,11 +285,28 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
         }
       }
 
-      const user = await prisma.user.upsert({
-        where: { email: senderEmail },
-        update: { name: senderName },
-        create: { email: senderEmail, name: senderName, role: Role.CUSTOMER },
-      });
+      const normalizedSenderEmail = senderEmail.trim().toLowerCase();
+      const existingCustomer =
+        (await prisma.user.findUnique({ where: { email: normalizedSenderEmail } })) ??
+        (await prisma.user.findFirst({
+          where: { email: { equals: normalizedSenderEmail, mode: "insensitive" } },
+        }));
+
+      const user = existingCustomer
+        ? await prisma.user.update({
+            where: { id: existingCustomer.id },
+            data: {
+              name: senderName,
+              ...(existingCustomer.email !== normalizedSenderEmail
+                ? { email: normalizedSenderEmail }
+                : {}),
+            },
+          })
+        : await prisma.user.upsert({
+            where: { email: normalizedSenderEmail },
+            update: { name: senderName },
+            create: { email: normalizedSenderEmail, name: senderName, role: Role.CUSTOMER },
+          });
 
       if (matchedProject.contractEnd && new Date() > new Date(matchedProject.contractEnd)) {
         console.log(`[Ingest] Rejected ticket from User ID: ${user.id} - Project contract expired`);
