@@ -19,9 +19,20 @@ export async function POST(req: Request) {
         const { name, email, password, token } = result.data;
         const hashedPassword = await bcrypt.hash(password, 10);
 
-        const existingUser = await prisma.user.findUnique({ where: { email } });
+        const existingUser =
+            (await prisma.user.findUnique({ where: { email } })) ??
+            (await prisma.user.findFirst({
+                where: { email: { equals: email, mode: "insensitive" } },
+            }));
 
         if (existingUser) {
+            if (existingUser.deletedAt) {
+                return NextResponse.json(
+                    { error: "This account is deactivated. Please contact an administrator." },
+                    { status: 403 }
+                );
+            }
+
             if (existingUser.password) {
                 // Already has a password — fully registered
                 return NextResponse.json(
@@ -37,9 +48,16 @@ export async function POST(req: Request) {
                 );
             }
 
-            const verificationToken = await prisma.verificationToken.findUnique({
-                where: { identifier_token: { identifier: email, token } },
-            });
+            const verificationToken =
+                (await prisma.verificationToken.findUnique({
+                    where: { identifier_token: { identifier: email, token } },
+                })) ??
+                (await prisma.verificationToken.findFirst({
+                    where: {
+                        token,
+                        identifier: { equals: email, mode: "insensitive" },
+                    },
+                }));
 
             if (!verificationToken || verificationToken.expires < new Date()) {
                 return NextResponse.json(
@@ -48,17 +66,22 @@ export async function POST(req: Request) {
                 );
             }
 
-            // Invited user (exists in DB but no password yet) — set their password
-            // and update name, but KEEP their assigned role (AGENT/ADMIN/CUSTOMER)
+            // Invited user (exists in DB but no password yet) — set their password,
+            // normalize email, and update name, while keeping their assigned role
             let updated;
             try {
                 [updated] = await prisma.$transaction([
                     prisma.user.update({
-                        where: { email },
-                        data: { name, password: hashedPassword },
+                        where: { id: existingUser.id },
+                        data: { name, email, password: hashedPassword },
                     }),
                     prisma.verificationToken.delete({
-                        where: { identifier_token: { identifier: email, token } },
+                        where: {
+                            identifier_token: {
+                                identifier: verificationToken.identifier,
+                                token: verificationToken.token,
+                            },
+                        },
                     }),
                 ]);
             } catch (error: unknown) {
