@@ -2,8 +2,7 @@ import { google, gmail_v1 } from "googleapis";
 import { prisma } from "@/lib/prisma";
 import { Priority, Role, Prisma } from "@prisma/client";
 import { EmailTemplates, buildMimeMessage, escapeHtml } from "@/lib/email-templates";
-import { sendTicketReplyEmail } from "@/lib/email";
-import { sendNewTicketNotification } from "@/lib/email";
+import { sendTicketReplyEmail, sendNewTicketNotification, normalizeMessageId } from "@/lib/email";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { broadcastTicketCreated, broadcastTicketMutation } from "@/lib/realtime/emitter";
 import { trimIncomingEmail } from "@/lib/email-trimmer";
@@ -342,13 +341,13 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
       }
 
       const googleThreadId = fullMsg.data.threadId;
-      const cleanMessageId = messageId.replace(/[<>]/g, "").trim();
+      const cleanMessageId = normalizeMessageId(messageId) || "";
 
       let matchedTicket = null;
 
       const refs = [inReplyTo, ...references.split(/\s+/)]
-        .map((r) => r.replace(/[<>]/g, "").trim())
-        .filter(Boolean);
+        .map((r) => normalizeMessageId(r))
+        .filter((r): r is string => Boolean(r));
 
       const orConditions: Prisma.TicketWhereInput[] = [];
 
@@ -374,7 +373,16 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
           include: {
             assignedTo: { select: { email: true } },
             createdBy: { select: { email: true } },
-            messages: { select: { messageId: true }, orderBy: { createdAt: 'desc' } },
+            messages: {
+              select: {
+                messageId: true,
+                senderEmail: true,
+                senderType: true,
+                content: true,
+                createdAt: true,
+              },
+              orderBy: { createdAt: "desc" },
+            },
           },
         });
       }
@@ -468,8 +476,63 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
 
         if (finalEchoRecipients.length > 0) {
           const fromAddress = systemEmail;
-          const attributedPlainText = `[Reply from: ${senderEmail} via TicketFlow]\n\n${cleanedBody}`;
-          const attributedHtml = `<p style="color: #666; font-size: 0.9em; margin-bottom: 15px;">[Reply from: <strong>${escapeHtml(senderEmail)}</strong> via TicketFlow]</p><p>${escapeHtml(cleanedBody).replace(/\n/g, "<br/>")}</p>`;
+          const formatEchoDate = (d: Date) =>
+            d.toLocaleString("en-US", {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+              hour: "numeric",
+              minute: "2-digit",
+              timeZoneName: "short",
+            });
+
+          const openingSender =
+            matchedTicket.contactEmail || matchedTicket.createdBy?.email || "customer";
+          const historyEntries: Array<{
+            createdAt: Date;
+            senderEmail: string;
+            label: string;
+            content: string;
+          }> = [
+            {
+              createdAt: matchedTicket.createdAt,
+              senderEmail: openingSender,
+              label: "ORIGINAL TICKET",
+              content: matchedTicket.description,
+            },
+            ...[...matchedTicket.messages].reverse().map((m) => ({
+              createdAt: m.createdAt,
+              senderEmail: m.senderEmail,
+              label: String(m.senderType),
+              content: m.content,
+            })),
+          ];
+
+          const echoTextHistory =
+            `\n\n--- Please reply above this line ---\n\n` +
+            historyEntries
+              .map((entry) => {
+                const dateStr = formatEchoDate(entry.createdAt);
+                const quoted = entry.content
+                  .split("\n")
+                  .map((line) => `> ${line}`)
+                  .join("\n");
+                return `On ${dateStr}, ${entry.senderEmail} (${entry.label}) wrote:\n${quoted}`;
+              })
+              .join("\n\n");
+
+          const echoHtmlHistory =
+            `<br/><br/><hr/><div>--- Please reply above this line ---</div><hr/><br/>` +
+            historyEntries
+              .map((entry) => {
+                const dateStr = formatEchoDate(entry.createdAt);
+                return `<div>On ${escapeHtml(dateStr)}, ${escapeHtml(entry.senderEmail)} (${escapeHtml(entry.label)}) wrote:<br/><blockquote style="margin:0 0 0 .8ex;border-left:1px #ccc solid;padding-left:1ex">${escapeHtml(entry.content).replace(/\n/g, "<br/>")}</blockquote></div><br/>`;
+              })
+              .join("");
+
+          const attributedPlainText = `[Reply from: ${senderEmail} via TicketFlow]\n\n${cleanedBody}${echoTextHistory}`;
+          const attributedHtml = `<p style="color: #666; font-size: 0.9em; margin-bottom: 15px;">[Reply from: <strong>${escapeHtml(senderEmail)}</strong> via TicketFlow]</p><p>${escapeHtml(cleanedBody).replace(/\n/g, "<br/>")}</p>${echoHtmlHistory}`;
 
           const renderedEmail = {
             subject: subject,
@@ -477,13 +540,20 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
             plainText: attributedPlainText,
           };
 
+          const priorRefIds = [
+            matchedTicket.messageId,
+            ...[...matchedTicket.messages].reverse().map((m) => m.messageId),
+            inReplyTo,
+            messageId,
+          ].filter((id): id is string => Boolean(id));
+
           const encodedMessage = buildMimeMessage(
             finalEchoRecipients.join(", "),
             `"TicketFlow" <${fromAddress}>`,
             renderedEmail,
             {
               inReplyTo: messageId,
-              references: [inReplyTo, messageId].filter(Boolean).join(" "),
+              references: Array.from(new Set(priorRefIds)).join(" "),
             }
           );
 

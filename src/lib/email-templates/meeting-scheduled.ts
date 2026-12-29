@@ -8,11 +8,12 @@ export function renderMeetingScheduled(vars: MeetingScheduledVariables): Rendere
   const safeDuration = escapeHtml(vars.duration.toString());
   const safeUrl = validateHttpsUrl(vars.meetUrl) || '#';
 
-  const plainText = `Hi ${vars.hostName || "Support Team"},
+  const plainText = `Hello,
 
 A Google Meet session has been scheduled for your ticket "${vars.ticketTitle}"${vars.ticketId ? ` (ID: ${vars.ticketId})` : ''}.
 
 Details:
+- Host: ${vars.hostName || "Support Team"}
 - Time: ${vars.startTime}
 - Duration: ${vars.duration} minutes
 - Link: ${safeUrl !== '#' ? vars.meetUrl : "Unavailable (Please check the ticket dashboard)"}

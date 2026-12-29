@@ -309,19 +309,21 @@ export async function POST(req: NextRequest) {
       broadcastTicketMutation(ticketId, "MEETING_SCHEDULED");
 
       try {
+        const invitedAttendeeEmails = newMeeting.attendees
+          .map((a) => a.email || a.user?.email)
+          .filter((e): e is string => Boolean(e));
+
         const { messageId, threadId } = await sendTicketReplyEmail({
           ticket: ticketForEmail,
           messageContent: rendered.plainText,
           htmlOverride: rendered.html,
           senderName: session.user.name || "TicketFlow Agent",
+          additionalCc: invitedAttendeeEmails,
         });
-        if (messageId || threadId) {
+        if (messageId) {
           await prisma.ticketMessage.update({
             where: { id: message.id },
-            data: { 
-              ...(messageId ? { messageId } : {}),
-              ...(threadId ? { threadId } : {}),
-            },
+            data: { messageId },
           });
         }
         if (!ticketForEmail.threadId && threadId) {

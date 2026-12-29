@@ -113,24 +113,73 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
     // Send email if `to` is provided
     if (to) {
-      let htmlQuoteBlock = "";
-      if (ticket.messages.length > 0) {
-        htmlQuoteBlock = `<br/><br/><hr/><div>Please reply above this line</div><hr/><br/>` + 
-          ticket.messages.map(msg => {
-            const dateStr = msg.createdAt.toLocaleString("en-US", {
-              weekday: "short", month: "short", day: "numeric",
-              year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
-            });
-            const escapedContent = msg.content
-              .replace(/&/g, "&amp;")
-              .replace(/</g, "&lt;")
-              .replace(/>/g, "&gt;")
-              .replace(/"/g, "&quot;")
-              .replace(/'/g, "&#039;")
-              .replace(/\n/g, '<br/>');
-            return `<div>On ${dateStr}, ${msg.senderEmail} (${msg.senderType}) wrote:<br/><blockquote style="margin:0 0 0 .8ex;border-left:1px #ccc solid;padding-left:1ex">${escapedContent}</blockquote></div><br/>`;
-          }).join('');
-      }
+      const formatQuoteDate = (d: Date) =>
+        d.toLocaleString("en-US", {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+          timeZoneName: "short",
+        });
+
+      const escapeQuoteHtml = (raw: string) =>
+        raw
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#039;")
+          .replace(/\n/g, "<br/>");
+
+      const indentQuoteText = (raw: string) =>
+        raw
+          .split("\n")
+          .map((line) => `> ${line}`)
+          .join("\n");
+
+      const openingSenderEmail =
+        ticket.contactEmail || ticket.createdBy?.email || "customer";
+      const chronologicalEntries: Array<{
+        createdAt: Date;
+        senderEmail: string;
+        label: string;
+        content: string;
+      }> = [
+        {
+          createdAt: ticket.createdAt,
+          senderEmail: openingSenderEmail,
+          label: "ORIGINAL TICKET",
+          content: ticket.description,
+        },
+        ...[...ticket.messages].reverse().map((msg) => ({
+          createdAt: msg.createdAt,
+          senderEmail: msg.senderEmail,
+          label: String(msg.senderType),
+          content: msg.content,
+        })),
+      ];
+
+      const htmlQuoteBlock =
+        `<br/><br/><hr/><div>--- Please reply above this line ---</div><hr/><br/>` +
+        chronologicalEntries
+          .map((entry) => {
+            const dateStr = formatQuoteDate(entry.createdAt);
+            const safeSender = escapeQuoteHtml(entry.senderEmail);
+            const safeContent = escapeQuoteHtml(entry.content);
+            return `<div>On ${dateStr}, ${safeSender} (${entry.label}) wrote:<br/><blockquote style="margin:0 0 0 .8ex;border-left:1px #ccc solid;padding-left:1ex">${safeContent}</blockquote></div><br/>`;
+          })
+          .join("");
+
+      const textQuoteBlock =
+        `\n\n--- Please reply above this line ---\n\n` +
+        chronologicalEntries
+          .map((entry) => {
+            const dateStr = formatQuoteDate(entry.createdAt);
+            return `On ${dateStr}, ${entry.senderEmail} (${entry.label}) wrote:\n${indentQuoteText(entry.content)}`;
+          })
+          .join("\n\n");
 
       let info;
       try {
@@ -141,7 +190,10 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           messageContent: content,
           senderName: senderType === TicketMessageSenderType.AGENT ? agentName : senderEmail,
           htmlQuoteBlock,
+          textQuoteBlock,
+          toOverride: to,
           additionalCc: mailerCcList,
+          bcc,
         });
       } catch (err) {
         // Rollback the DB transaction if email fails so it can be retried cleanly

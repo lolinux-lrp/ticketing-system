@@ -91,7 +91,7 @@ model Ticket {
   createdAt    DateTime                 @default(now())
   updatedAt    DateTime                 @updatedAt
   lastActivityAt DateTime               @default(now())
-  searchVector Unsupported("tsvector")? @default(dbgenerated("to_tsvector('english'::regconfig, ((COALESCE(title, ''::text) || ' '::text) || COALESCE(description, ''::text)))"))
+  searchVector Unsupported("tsvector")?
   contactEmail String?
   ccEmails     String[]                 @default([])
   projectId        String?

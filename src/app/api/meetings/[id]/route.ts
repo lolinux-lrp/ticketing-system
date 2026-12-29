@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { updateMeetingSchema } from "@/lib/validations/meetings";
 import { sendTicketReplyEmail } from "@/lib/email";
 import { EmailTemplates } from "@/lib/email-templates";
-import { deleteGoogleMeetRoom } from "@/lib/calendar/googleMeet";
+import { deleteGoogleMeetRoom, patchGoogleMeetEvent } from "@/lib/calendar/googleMeet";
 import { RouteParams } from "@/types/api";
 import type { MeetingWithAttendees } from "@/types/meeting";
 
@@ -268,6 +268,55 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     const updatedMeeting = txResult;
 
     // -----------------------------------------------------------------------
+    // Sync schedule / attendee changes to Google Calendar (best-effort)
+    // -----------------------------------------------------------------------
+    if (
+      updatedMeeting.externalGoogleEventId &&
+      (isRescheduling || attendeeIds !== undefined || title !== undefined || description !== undefined)
+    ) {
+      const allParticipantEmails = new Set<string>(
+        [
+          updatedMeeting.createdBy.email,
+          ...updatedMeeting.attendees.map((a) => a.email || a.user?.email),
+        ].filter((e): e is string => Boolean(e))
+      );
+
+      if (updatedMeeting.ticket) {
+        if (updatedMeeting.ticket.contactEmail) {
+          allParticipantEmails.add(updatedMeeting.ticket.contactEmail);
+        }
+        if (updatedMeeting.ticket.createdBy?.email) {
+          allParticipantEmails.add(updatedMeeting.ticket.createdBy.email);
+        }
+        if (updatedMeeting.ticket.assignedTo?.email) {
+          allParticipantEmails.add(updatedMeeting.ticket.assignedTo.email);
+        }
+        updatedMeeting.ticket.ccEmails.forEach((email) =>
+          allParticipantEmails.add(email)
+        );
+      }
+
+      try {
+        await patchGoogleMeetEvent({
+          externalGoogleEventId: updatedMeeting.externalGoogleEventId,
+          ...(title !== undefined ? { title } : {}),
+          ...(description !== undefined ? { description } : {}),
+          ...(isRescheduling
+            ? { startTime: newStartDate, endTime: newEndDate }
+            : {}),
+          ...(attendeeIds !== undefined
+            ? { attendeeEmails: Array.from(allParticipantEmails) }
+            : {}),
+        });
+      } catch (calErr) {
+        console.error(
+          "[PATCH /api/meetings/[id]] Failed to patch Google Calendar event (non-critical):",
+          calErr
+        );
+      }
+    }
+
+    // -----------------------------------------------------------------------
     // Re-dispatch invitations or cancellations based on diff
     // -----------------------------------------------------------------------
     if (updatedMeeting.ticketId && isRescheduling) {
@@ -323,19 +372,21 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         }
 
         try {
+          const attendeeEmails = updatedMeeting.attendees
+            .map((a) => a.email || a.user?.email)
+            .filter((e): e is string => Boolean(e));
+
           const { messageId, threadId } = await sendTicketReplyEmail({
             ticket: ticketForEmail,
             messageContent: rendered.plainText,
             htmlOverride: rendered.html,
             senderName: session.user.name || "TicketFlow Agent",
+            additionalCc: attendeeEmails,
           });
-          if (messageId || threadId) {
+          if (messageId) {
             await prisma.ticketMessage.update({
               where: { id: message.id },
-              data: { 
-                ...(messageId ? { messageId } : {}),
-                ...(threadId ? { threadId } : {}),
-              },
+              data: { messageId },
             });
           }
           if (threadId) {
@@ -459,13 +510,10 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
           htmlOverride: rendered.html,
           senderName: session.user.name || "TicketFlow Agent",
         });
-        if (messageId || threadId) {
+        if (messageId) {
           await prisma.ticketMessage.update({
             where: { id: message.id },
-            data: { 
-              ...(messageId ? { messageId } : {}),
-              ...(threadId ? { threadId } : {}),
-            },
+            data: { messageId },
           });
         }
         if (threadId) {

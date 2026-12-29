@@ -44,6 +44,16 @@ export interface PatchMeetAttendeesParams {
   attendeeEmails: string[];
 }
 
+/** Input for patching schedule times, metadata, or attendees on an existing Google Calendar event. */
+export interface PatchMeetEventParams {
+  externalGoogleEventId: string;
+  title?: string;
+  description?: string | null;
+  startTime?: Date;
+  endTime?: Date;
+  attendeeEmails?: string[];
+}
+
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
@@ -225,6 +235,42 @@ export async function patchGoogleMeetAttendees(
     sendUpdates: "none", // Critical: suppress ALL Google-side notifications
     requestBody: {
       attendees: uniqueEmails.map((email) => ({ email })),
+    },
+  });
+}
+
+/**
+ * Patches an existing Google Calendar event when a meeting's start/end time,
+ * title/description, or attendee list changes. Uses `sendUpdates: "none"` so
+ * Google never sends duplicate invitation emails.
+ */
+export async function patchGoogleMeetEvent(
+  params: PatchMeetEventParams
+): Promise<void> {
+  const calendar = getCalendarClient();
+
+  const uniqueEmails = params.attendeeEmails
+    ? Array.from(new Set(params.attendeeEmails)).filter(Boolean)
+    : undefined;
+
+  await calendar.events.patch({
+    calendarId: "primary",
+    eventId: params.externalGoogleEventId,
+    sendUpdates: "none",
+    requestBody: {
+      ...(params.title !== undefined ? { summary: params.title } : {}),
+      ...(params.description !== undefined
+        ? { description: params.description ?? "" }
+        : {}),
+      ...(params.startTime
+        ? { start: { dateTime: params.startTime.toISOString(), timeZone: "UTC" } }
+        : {}),
+      ...(params.endTime
+        ? { end: { dateTime: params.endTime.toISOString(), timeZone: "UTC" } }
+        : {}),
+      ...(uniqueEmails
+        ? { attendees: uniqueEmails.map((email) => ({ email })) }
+        : {}),
     },
   });
 }
