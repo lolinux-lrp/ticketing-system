@@ -12,21 +12,40 @@ function SignupForm() {
   const [email, setEmail] = useState(searchParams.get("email") || "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [needsInviteToken, setNeedsInviteToken] = useState(false);
   const [loading, setLoading] = useState(false);
   
   const token = searchParams.get("token") || "";
+  const setPasswordHref = email.trim()
+    ? `/set-password?email=${encodeURIComponent(email.trim().toLowerCase())}`
+    : "/set-password";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError(""); setLoading(true);
+    setError("");
+    setNeedsInviteToken(false);
+    setLoading(true);
     try {
+      const normalizedEmail = email.trim().toLowerCase();
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, token: token || undefined }),
+        body: JSON.stringify({
+          name,
+          email: normalizedEmail,
+          password,
+          token: token || undefined,
+        }),
       });
-      const data = await res.json();
-      if (!res.ok) { setError(data.error || "Something went wrong."); setLoading(false); return; }
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(data.error || "Something went wrong.");
+        if (res.status === 403) {
+          setNeedsInviteToken(true);
+        }
+        setLoading(false);
+        return;
+      }
       router.push("/login");
     } catch {
       setError("Something went wrong. Please try again.");
@@ -78,10 +97,21 @@ function SignupForm() {
         <form onSubmit={handleSubmit} className="px-8 py-6 space-y-4">
           {error && (
             <div
-              className="px-3 py-2.5 rounded-lg text-sm"
+              className="px-3 py-2.5 rounded-lg text-sm space-y-1.5"
               style={{ background: "rgba(239,68,68,0.08)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.2)" }}
             >
-              {error}
+              <div>{error}</div>
+              {needsInviteToken && (
+                <div>
+                  <Link
+                    href={setPasswordHref}
+                    className="underline font-semibold"
+                    style={{ color: "var(--brand)" }}
+                  >
+                    Have an invite token? Set your password here →
+                  </Link>
+                </div>
+              )}
             </div>
           )}
 
@@ -148,12 +178,20 @@ function SignupForm() {
             ) : "Create Account"}
           </button>
 
-          <p className="text-xs text-center" style={{ color: "var(--text-muted)" }}>
-            Already have an account?{" "}
-            <Link href="/login" style={{ color: "var(--brand)", fontWeight: 500 }}>
-              Sign in
-            </Link>
-          </p>
+          <div className="space-y-1.5 pt-1">
+            <p className="text-xs text-center" style={{ color: "var(--text-muted)" }}>
+              Invited by an admin?{" "}
+              <Link href={setPasswordHref} style={{ color: "var(--brand)", fontWeight: 500 }}>
+                Set your password
+              </Link>
+            </p>
+            <p className="text-xs text-center" style={{ color: "var(--text-muted)" }}>
+              Already have an account?{" "}
+              <Link href="/login" style={{ color: "var(--brand)", fontWeight: 500 }}>
+                Sign in
+              </Link>
+            </p>
+          </div>
         </form>
       </div>
     </div>

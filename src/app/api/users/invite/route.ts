@@ -8,12 +8,27 @@ import { randomBytes } from "crypto";
 import { can } from "@/lib/auth/policy";
 
 const inviteSchema = z.object({
-  name: z.string().min(2, "Name must be at least 2 characters"),
-  email: z.string().email("Invalid email address"),
+  name: z.string().trim().min(2, "Name must be at least 2 characters").max(100, "Name is too long"),
+  email: z.string().trim().toLowerCase().email("Invalid email address"),
   role: z.enum(["USER", "ADMIN"]),
 });
 
 const ROLE_RANK: Record<string, number> = { CUSTOMER: 0, USER: 1, ADMIN: 2 };
+const INVITE_TTL_MS = 48 * 60 * 60 * 1000; // 48 hours
+
+async function issuePasswordSetupToken(email: string): Promise<{ token: string; expires: Date }> {
+  await prisma.verificationToken.deleteMany({
+    where: { identifier: { equals: email, mode: "insensitive" } },
+  });
+
+  const token = randomBytes(32).toString("hex");
+  const expires = new Date(Date.now() + INVITE_TTL_MS);
+  await prisma.verificationToken.create({
+    data: { identifier: email, token, expires },
+  });
+
+  return { token, expires };
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -39,14 +54,62 @@ export async function POST(req: NextRequest) {
       throw new Error("Missing required environment variable: APP_BASE_URL");
     }
 
-    const existingUser = await prisma.user.findUnique({ where: { email } });
+    const existingUser =
+      (await prisma.user.findUnique({ where: { email } })) ??
+      (await prisma.user.findFirst({
+        where: { email: { equals: email, mode: "insensitive" } },
+      }));
 
     if (existingUser) {
+      if (existingUser.deletedAt) {
+        return NextResponse.json(
+          { error: "This account is deactivated. Please reactivate the user first." },
+          { status: 409 },
+        );
+      }
+
       const currentRank = ROLE_RANK[existingUser.role] ?? 0;
       const targetRank = ROLE_RANK[role] ?? 0;
 
       // Already has the exact role being invited to
       if (existingUser.role === role) {
+        // Prior invitee whose password is still unset — issue a fresh 48-hour setup link
+        if (!existingUser.password) {
+          const updated = await prisma.user.update({
+            where: { id: existingUser.id },
+            data: {
+              email,
+              name: existingUser.name ?? name,
+            },
+          });
+
+          const { token } = await issuePasswordSetupToken(email);
+          const setPasswordUrl = `${APP_BASE_URL}/set-password?token=${token}&email=${encodeURIComponent(email)}`;
+
+          try {
+            await sendInviteEmail({
+              name: updated.name ?? name,
+              email,
+              role,
+              signupUrl: setPasswordUrl,
+              isUpgrade: false,
+            });
+          } catch (emailError) {
+            await prisma.verificationToken.deleteMany({
+              where: { identifier: email, token },
+            });
+            throw emailError;
+          }
+
+          return NextResponse.json(
+            {
+              message: `A fresh password setup link has been sent to ${email}.`,
+              user: updated,
+            },
+            { status: 200 },
+          );
+        }
+
         return NextResponse.json(
           { error: `This user is already ${role === "ADMIN" ? "an Admin" : "an Agent"}.` },
           { status: 409 },
@@ -62,53 +125,81 @@ export async function POST(req: NextRequest) {
       }
 
       // Role upgrade (e.g. CUSTOMER → USER, CUSTOMER → ADMIN, USER → ADMIN)
+      const needsPasswordSetup = !existingUser.password;
       const updated = await prisma.user.update({
-        where: { email },
-        data: { role },
+        where: { id: existingUser.id },
+        data: {
+          role,
+          email,
+          ...(!existingUser.name ? { name } : {}),
+        },
       });
 
+      let issuedToken: string | null = null;
+      let setPasswordUrl: string | undefined;
+
+      if (needsPasswordSetup) {
+        const { token } = await issuePasswordSetupToken(email);
+        issuedToken = token;
+        setPasswordUrl = `${APP_BASE_URL}/set-password?token=${token}&email=${encodeURIComponent(email)}`;
+      }
+
       try {
-        await sendInviteEmail({ name: updated.name ?? name, email, role, isUpgrade: true });
+        await sendInviteEmail({
+          name: updated.name ?? name,
+          email,
+          role,
+          signupUrl: setPasswordUrl,
+          isUpgrade: true,
+        });
       } catch (emailError) {
-        // Rollback role upgrade if email fails to send
+        // Rollback token (if issued) and role upgrade if email fails to send
+        if (issuedToken) {
+          await prisma.verificationToken.deleteMany({
+            where: { identifier: email, token: issuedToken },
+          });
+        }
         await prisma.user.update({
-          where: { email },
-          data: { role: existingUser.role },
+          where: { id: existingUser.id },
+          data: {
+            role: existingUser.role,
+            email: existingUser.email,
+            name: existingUser.name,
+          },
         });
         throw emailError;
       }
 
       return NextResponse.json({
-        message: `${updated.name ?? email}'s role has been upgraded to ${role}. They have been notified.`,
+        message: needsPasswordSetup
+          ? `${updated.name ?? email}'s role has been upgraded to ${role} and a password setup link has been sent.`
+          : `${updated.name ?? email}'s role has been upgraded to ${role}. They have been notified.`,
         user: updated,
       }, { status: 200 });
     }
 
-    // New user — create with no password, then issue a single-use invite token
+    // New user — create with normalized lowercase email and no password, then issue a 48h setup token
     const newUser = await prisma.user.create({
       data: { name, email, role, password: null },
     });
 
-    // Generate a 32-byte random token bound to this email, valid for 48 hours
-    const token = randomBytes(32).toString("hex");
-    const expires = new Date(Date.now() + 48 * 60 * 60 * 1000);
-    await prisma.verificationToken.create({
-      data: { identifier: email, token, expires },
-    });
+    const { token } = await issuePasswordSetupToken(email);
+    const setPasswordUrl = `${APP_BASE_URL}/set-password?token=${token}&email=${encodeURIComponent(email)}`;
 
-    // Signup URL embeds token so only the recipient can claim the account
-    const signupUrl = `${APP_BASE_URL}/signup?token=${token}&email=${encodeURIComponent(email)}`;
-    
     try {
-      await sendInviteEmail({ name, email, role, signupUrl, isUpgrade: false });
-    } catch (emailError) {
-      // Rollback: delete the token and user if email fails to send
-      await prisma.verificationToken.delete({ 
-        where: { 
-          identifier_token: { identifier: email, token } 
-        } 
+      await sendInviteEmail({
+        name,
+        email,
+        role,
+        signupUrl: setPasswordUrl,
+        isUpgrade: false,
       });
-      await prisma.user.update({ where: { email }, data: { deletedAt: new Date() } });
+    } catch (emailError) {
+      // Rollback: delete the token and user row if email fails to send
+      await prisma.verificationToken.deleteMany({
+        where: { identifier: email, token },
+      });
+      await prisma.user.delete({ where: { id: newUser.id } });
       throw emailError;
     }
 
