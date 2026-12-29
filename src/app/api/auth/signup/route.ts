@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { signupSchema } from "@/lib/validations/auth";
@@ -41,6 +41,41 @@ export async function POST(req: Request) {
                 );
             }
 
+            const now = new Date();
+            const activeVerificationToken = await prisma.verificationToken.findFirst({
+                where: {
+                    identifier: { equals: email, mode: "insensitive" },
+                    expires: { gt: now },
+                },
+            });
+
+            // Auto-ingested CUSTOMER (no password and no active invite token):
+            // allow self-signup to claim the existing CUSTOMER row while preserving
+            // role: CUSTOMER and all existing createdTickets / history.
+            if (existingUser.role === Role.CUSTOMER && !activeVerificationToken) {
+                const [claimedCustomer] = await prisma.$transaction([
+                    prisma.user.update({
+                        where: { id: existingUser.id },
+                        data: {
+                            name,
+                            email,
+                            password: hashedPassword,
+                            role: Role.CUSTOMER,
+                        },
+                    }),
+                    prisma.verificationToken.deleteMany({
+                        where: {
+                            identifier: { equals: email, mode: "insensitive" },
+                            expires: { lte: now },
+                        },
+                    }),
+                ]);
+
+                // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                const { password: _, ...userWithoutPassword } = claimedCustomer;
+                return NextResponse.json({ user: userWithoutPassword }, { status: 200 });
+            }
+
             if (!token) {
                 return NextResponse.json(
                     { error: "An invite token is required to complete registration for this email." },
@@ -59,7 +94,7 @@ export async function POST(req: Request) {
                     },
                 }));
 
-            if (!verificationToken || verificationToken.expires < new Date()) {
+            if (!verificationToken || verificationToken.expires < now) {
                 return NextResponse.json(
                     { error: "Invalid or expired invite token." },
                     { status: 403 }
