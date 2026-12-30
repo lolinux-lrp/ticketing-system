@@ -17,9 +17,14 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TicketFlow — Enterprise Support System",
+  title: "SunDial — Enterprise Support System",
   description:
     "Manage, track, and resolve support tickets with your team in real-time.",
+  icons: {
+    icon: [{ url: "/sundial.jpg", type: "image/jpeg" }],
+    shortcut: ["/sundial.jpg"],
+    apple: [{ url: "/sundial.jpg", type: "image/jpeg" }],
+  },
 };
 
 export default function RootLayout({

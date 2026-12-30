@@ -95,7 +95,7 @@ export async function GET(req: NextRequest) {
               priority: ticket.priority,
               hoursOpen: createdHrs.toFixed(1)
             });
-            const encodedMessage = buildMimeMessage(adminEmails.join(', '), `"TicketFlow SLA" <${fromAddress}>`, rendered);
+            const encodedMessage = buildMimeMessage(adminEmails.join(', '), `"SunDial SLA" <${fromAddress}>`, rendered);
             await gmail.users.messages.send({ userId: 'me', requestBody: { raw: encodedMessage } });
             await new Promise(resolve => setTimeout(resolve, 500));
           }
@@ -117,7 +117,7 @@ export async function GET(req: NextRequest) {
                 priority: ticket.priority,
                 hoursOpen: createdHrs.toFixed(1)
               });
-              const encodedMessage = buildMimeMessage(execEscalationEmails, `"TicketFlow Exec Alerts" <${fromAddress}>`, rendered);
+              const encodedMessage = buildMimeMessage(execEscalationEmails, `"SunDial Exec Alerts" <${fromAddress}>`, rendered);
               await gmail.users.messages.send({ userId: 'me', requestBody: { raw: encodedMessage } });
               await new Promise(resolve => setTimeout(resolve, 500));
               

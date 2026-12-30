@@ -39,7 +39,9 @@ if (process.env.NODE_ENV === 'development') {
 }
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  images: {
+    formats: ["image/avif", "image/webp"],
+  },
 
   // Development server cross-origin access (dev only)
   ...(process.env.NODE_ENV === 'development' ? { allowedDevOrigins: devOrigins } : {}),

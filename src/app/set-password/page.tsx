@@ -3,6 +3,7 @@
 import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 
 function SetPasswordForm() {
   const router = useRouter();
@@ -91,24 +92,19 @@ function SetPasswordForm() {
           className="px-8 pt-8 pb-6 text-center"
           style={{ borderBottom: "1px solid var(--border)" }}
         >
-          <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-4"
-            style={{ background: "var(--brand)" }}
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="white"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
+          <div className="w-14 h-14 rounded-2xl bg-white p-1.5 flex items-center justify-center mx-auto mb-3 shadow-md ring-1 ring-white/15">
+            <Image
+              src="/sundial.jpg"
+              alt="SunDial logo"
+              width={56}
+              height={52}
+              priority
+              className="w-full h-full object-contain"
+            />
           </div>
+          <p className="text-xl font-extrabold tracking-tight mb-2" style={{ color: "var(--text-primary)" }}>
+            SunDial
+          </p>
           <h1
             className="text-xl font-bold tracking-tight"
             style={{ color: "var(--text-primary)" }}
@@ -116,7 +112,7 @@ function SetPasswordForm() {
             Set your password
           </h1>
           <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-            Complete your invited TicketFlow account
+            Complete your invited SunDial account
           </p>
         </div>
 

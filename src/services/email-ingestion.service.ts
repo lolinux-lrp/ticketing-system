@@ -329,7 +329,7 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
             );
 
             const fromAddress = process.env.GOOGLE_EMAIL || process.env.DEFAULT_FROM_EMAIL || "support@ticketflow.com";
-            const encodedMessage = buildMimeMessage(senderEmail, `"TicketFlow" <${fromAddress}>`, rendered, { messageId: deterministicMessageId });
+            const encodedMessage = buildMimeMessage(senderEmail, `"SunDial" <${fromAddress}>`, rendered, { messageId: deterministicMessageId });
 
             await gmail.users.messages.send({
               userId: "me",
@@ -415,7 +415,7 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
               createdBy: null,
             },
             messageContent: rendered.plainText,
-            senderName: "TicketFlow Support",
+            senderName: "SunDial Support",
             htmlOverride: rendered.html,
             subjectOverride: rendered.subject,
           });
@@ -486,8 +486,8 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
 
         if (finalEchoRecipients.length > 0) {
           const fromAddress = systemEmail;
-          const attributedPlainText = `[Reply from: ${senderEmail} via TicketFlow]\n\n${cleanedBody}`;
-          const attributedHtml = `<p style="color: #666; font-size: 0.9em; margin-bottom: 15px;">[Reply from: <strong>${escapeHtml(senderEmail)}</strong> via TicketFlow]</p><p>${escapeHtml(cleanedBody).replace(/\n/g, "<br/>")}</p>`;
+          const attributedPlainText = `[Reply from: ${senderEmail} via SunDial]\n\n${cleanedBody}`;
+          const attributedHtml = `<p style="color: #666; font-size: 0.9em; margin-bottom: 15px;">[Reply from: <strong>${escapeHtml(senderEmail)}</strong> via SunDial]</p><p>${escapeHtml(cleanedBody).replace(/\n/g, "<br/>")}</p>`;
 
           const renderedEmail = {
             subject: subject,
@@ -497,7 +497,7 @@ export async function processIncomingEmails(startHistoryId?: string | number): P
 
           const encodedMessage = buildMimeMessage(
             finalEchoRecipients.join(", "),
-            `"TicketFlow" <${fromAddress}>`,
+            `"SunDial" <${fromAddress}>`,
             renderedEmail,
             {
               inReplyTo: messageId,

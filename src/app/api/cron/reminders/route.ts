@@ -103,7 +103,7 @@ export async function GET(req: NextRequest) {
             const { messageId, threadId } = await sendTicketReplyEmail({
               ticket: meeting.ticket,
               messageContent: message.content,
-              senderName: "TicketFlow System",
+              senderName: "SunDial System",
             });
 
             if (messageId) {

@@ -1,8 +1,8 @@
-# TicketFlow
+# SunDial
 
 **An Autonomous Helpdesk Ticketing System**
 
-TicketFlow is a robust, autonomous helpdesk platform engineered for modern organizations. Built on top of the Next.js App Router, it features real-time email ingestion via native Gmail APIs, strict SLA escalation tracking, domain-to-project routing, and a highly dynamic management dashboard. 
+SunDial is a robust, autonomous helpdesk platform engineered for modern organizations. Built on top of the Next.js App Router, it features real-time email ingestion via native Gmail APIs, strict SLA escalation tracking, domain-to-project routing, and a highly dynamic management dashboard. 
 
 ## 🏗️ Technology Stack
 
@@ -41,7 +41,7 @@ The web interface provides a robust workspace for support agents and administrat
 The `/api/tickets/export` endpoint shares a centralized Prisma filter builder (`src/lib/filters.ts`) with the dashboard. This ensures 100% parity: clicking the "Export CSV" button safely aggregates all active UI parameters and downloads a complete, strictly-filtered CSV without pagination caps.
 
 ### 5. Threaded Email Conversations & UI Gateway
-Unlike proprietary dashboards, TicketFlow fully leverages email as the ultimate source of truth, tearing down isolated web comments.
+Unlike proprietary dashboards, SunDial fully leverages email as the ultimate source of truth, tearing down isolated web comments.
 - **Outbound UI Reply Gateway:** Agents reply directly from the web dashboard. The system compiles a standard MIME email encapsulating the agent's signature, a collapsed Quoted History block, and pushes it natively out via the Gmail API so that standard email clients receive it perfectly threaded.
 - **Granular CC/BCC Handling:** The platform tracks persistent CC watchers across the lifecycle of the ticket without creating unwanted user accounts in the database.
 - **Email Trimmer:** Sophisticated RegEx sanitizers cleanly sever trailing quote histories when clients reply via their standard email app, guaranteeing a clean timeline rendering on the web dashboard.

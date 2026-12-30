@@ -327,7 +327,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
             ticket: ticketForEmail,
             messageContent: rendered.plainText,
             htmlOverride: rendered.html,
-            senderName: session.user.name || "TicketFlow Agent",
+            senderName: session.user.name || "SunDial Agent",
           });
           if (messageId || threadId) {
             await prisma.ticketMessage.update({
@@ -457,7 +457,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
           ticket: meeting.ticket,
           messageContent: rendered.plainText,
           htmlOverride: rendered.html,
-          senderName: session.user.name || "TicketFlow Agent",
+          senderName: session.user.name || "SunDial Agent",
         });
         if (messageId || threadId) {
           await prisma.ticketMessage.update({

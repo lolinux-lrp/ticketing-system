@@ -14,7 +14,7 @@ config({ path: ".env.local", override: true }); // .env.local takes precedence, 
  *   node scripts/cron.js   (production, after building)
  *
  * Or via PM2:
- *   pm2 start "pnpm cron:dev" --name ticketflow-cron
+ *   pm2 start "pnpm cron:dev" --name sundial-cron
  *
  * Schedule mirrors vercel.json:
  *   - Meeting reminders   → every 1 minute  (/api/cron/reminders)

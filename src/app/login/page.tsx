@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
+import Image from "next/image";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -54,21 +55,24 @@ export default function LoginPage() {
           className="px-8 pt-8 pb-6 text-center"
           style={{ borderBottom: "1px solid var(--border)" }}
         >
-          <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center mx-auto mb-4"
-            style={{ background: "var(--brand)" }}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
-              <rect width="6" height="4" x="9" y="3" rx="1"/>
-              <path d="M9 12h6"/><path d="M9 16h4"/>
-            </svg>
+          <div className="w-14 h-14 rounded-2xl bg-white p-1.5 flex items-center justify-center mx-auto mb-3 shadow-md ring-1 ring-white/15">
+            <Image
+              src="/sundial.jpg"
+              alt="SunDial logo"
+              width={56}
+              height={52}
+              priority
+              className="w-full h-full object-contain"
+            />
           </div>
+          <p className="text-xl font-extrabold tracking-tight mb-2" style={{ color: "var(--text-primary)" }}>
+            SunDial
+          </p>
           <h1 className="text-xl font-bold tracking-tight" style={{ color: "var(--text-primary)" }}>
             Welcome back
           </h1>
           <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-            Sign in to TicketFlow
+            Sign in to SunDial
           </p>
         </div>
 

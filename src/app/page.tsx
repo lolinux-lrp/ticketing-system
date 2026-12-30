@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 
 export default function Home() {
   return (
@@ -29,18 +30,28 @@ export default function Home() {
       {/* Content */}
       <div className="relative z-10 max-w-xl">
         {/* Logo mark */}
-        <div
-          className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-6"
-          style={{
-            background: "var(--brand)",
-            boxShadow: "0 8px 32px rgba(99,102,241,0.35)",
-          }}
-        >
-          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
-            <rect width="6" height="4" x="9" y="3" rx="1"/>
-            <path d="M9 12h6"/><path d="M9 16h4"/>
-          </svg>
+        <div className="flex flex-col items-center justify-center mx-auto mb-6">
+          <div
+            className="w-20 h-20 rounded-2xl bg-white p-2 flex items-center justify-center ring-1 ring-white/20"
+            style={{
+              boxShadow: "0 12px 36px rgba(99,102,241,0.28)",
+            }}
+          >
+            <Image
+              src="/sundial.jpg"
+              alt="SunDial logo"
+              width={80}
+              height={75}
+              priority
+              className="w-full h-full object-contain"
+            />
+          </div>
+          <span
+            className="mt-3.5 text-2xl font-extrabold tracking-tight"
+            style={{ color: "var(--text-primary)" }}
+          >
+            SunDial
+          </span>
         </div>
 
         {/* Tagline badge */}
@@ -70,7 +81,7 @@ export default function Home() {
           className="text-lg leading-relaxed mb-8 max-w-md mx-auto"
           style={{ color: "var(--text-secondary)" }}
         >
-          TicketFlow brings your team together — track, assign, and close support requests with the precision of a tool built for professionals.
+          SunDial brings your team together — track, assign, and close support requests with the precision of a tool built for professionals.
         </p>
 
         {/* CTAs */}

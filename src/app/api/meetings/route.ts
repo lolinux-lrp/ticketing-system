@@ -313,7 +313,7 @@ export async function POST(req: NextRequest) {
           ticket: ticketForEmail,
           messageContent: rendered.plainText,
           htmlOverride: rendered.html,
-          senderName: session.user.name || "TicketFlow Agent",
+          senderName: session.user.name || "SunDial Agent",
         });
         if (messageId || threadId) {
           await prisma.ticketMessage.update({
