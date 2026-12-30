@@ -38,10 +38,10 @@ export default function Home() {
             }}
           >
             <Image
-              src="/sundial.jpg"
+              src="/sundial_logo.png"
               alt="SunDial logo"
               width={80}
-              height={75}
+              height={80}
               priority
               className="w-full h-full object-contain"
             />

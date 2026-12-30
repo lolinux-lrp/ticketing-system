@@ -96,10 +96,10 @@ export function Sidebar() {
       >
         <div className="w-8 h-8 rounded-lg bg-white p-0.5 flex items-center justify-center shrink-0 shadow-sm ring-1 ring-white/15">
           <Image
-            src="/sundial.jpg"
+            src="/sundial_logo.png"
             alt="SunDial logo"
             width={32}
-            height={30}
+            height={32}
             priority
             className="w-full h-full object-contain"
           />

@@ -57,10 +57,10 @@ export default function LoginPage() {
         >
           <div className="w-14 h-14 rounded-2xl bg-white p-1.5 flex items-center justify-center mx-auto mb-3 shadow-md ring-1 ring-white/15">
             <Image
-              src="/sundial.jpg"
+              src="/sundial_logo.png"
               alt="SunDial logo"
               width={56}
-              height={52}
+              height={56}
               priority
               className="w-full h-full object-contain"
             />

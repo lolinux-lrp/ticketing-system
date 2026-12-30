@@ -21,9 +21,9 @@ export const metadata: Metadata = {
   description:
     "Manage, track, and resolve support tickets with your team in real-time.",
   icons: {
-    icon: [{ url: "/sundial.jpg", type: "image/jpeg" }],
-    shortcut: ["/sundial.jpg"],
-    apple: [{ url: "/sundial.jpg", type: "image/jpeg" }],
+    icon: [{ url: "/sundial_logo.png", type: "image/png" }],
+    shortcut: ["/sundial_logo.png"],
+    apple: [{ url: "/sundial_logo.png", type: "image/png" }],
   },
 };
 
