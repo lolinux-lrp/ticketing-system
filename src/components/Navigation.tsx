@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { BarChart } from "lucide-react";
@@ -88,27 +89,28 @@ export function Sidebar() {
 
   return (
     <nav className="flex flex-col h-full" style={{ userSelect: "none" }}>
-      <div
+      <Link
+        href="/dashboard"
         className="flex items-center gap-2.5 px-4 py-3 shrink-0"
         style={{ height: "var(--topbar-height)", borderBottom: "1px solid var(--sidebar-border)" }}
       >
-        <div
-          className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-          style={{ background: "var(--brand)" }}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
-            <rect width="6" height="4" x="9" y="3" rx="1"/>
-            <path d="M9 12h6"/><path d="M9 16h4"/>
-          </svg>
+        <div className="w-8 h-8 rounded-lg bg-white p-0.5 flex items-center justify-center shrink-0 shadow-sm ring-1 ring-white/15">
+          <Image
+            src="/sundial.jpg"
+            alt="SunDial logo"
+            width={32}
+            height={30}
+            priority
+            className="w-full h-full object-contain"
+          />
         </div>
         <span
-          className="text-sm font-bold tracking-tight"
+          className="text-xl font-extrabold tracking-tight leading-none"
           style={{ color: "var(--text-primary)" }}
         >
-          TicketFlow
+          SunDial
         </span>
-      </div>
+      </Link>
 
       <div className="flex flex-col gap-0.5 p-2 flex-1">
         <p
@@ -162,6 +164,17 @@ export function Sidebar() {
                 </svg>
               }
               isActive={pathname === "/admin/projects"}
+            />
+            <NavItem
+              href="/admin/sla"
+              label="SLA Settings"
+              icon={
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <polyline points="12 6 12 12 16 14" />
+                </svg>
+              }
+              isActive={pathname === "/admin/sla"}
             />
           </>
         )}

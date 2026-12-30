@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { useInviteUserMutation, useGetStandardUsersQuery, useDeactivateUserMutation, useReactivateUserMutation } from "@/store/usersApi";
+import { AdminSlaSection } from "@/components/admin/AdminSlaSection";
 import type { TicketUser } from "@/types";
 
 export default function AdminPage() {
@@ -81,7 +82,7 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="p-6 max-w-2xl mx-auto">
+    <div className="p-6 max-w-4xl mx-auto">
       {/* Page header */}
       <div className="mb-6">
         <h2 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>
@@ -283,6 +284,11 @@ export default function AdminPage() {
             ) : "Send Invite"}
           </button>
         </form>
+      </div>
+
+      {/* SLA Section */}
+      <div className="mt-10 pt-8" style={{ borderTop: "1px solid var(--border)" }}>
+        <AdminSlaSection />
       </div>
     </div>
   );

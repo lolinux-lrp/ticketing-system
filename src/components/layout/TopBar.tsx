@@ -5,12 +5,14 @@ import { usePathname } from "next/navigation";
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "All Tickets",
   "/admin": "Admin — User Management",
+  "/admin/projects": "Admin — Project Management",
+  "/admin/sla": "Admin — SLA Settings",
   "/account": "Account Settings",
 };
 
 function getTitle(pathname: string) {
   if (pathname.startsWith("/tickets/")) return "Ticket Detail";
-  return PAGE_TITLES[pathname] ?? "TicketFlow";
+  return PAGE_TITLES[pathname] ?? "SunDial";
 }
 
 interface TopBarProps {
