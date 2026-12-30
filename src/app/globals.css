@@ -7,6 +7,8 @@
 }
 
 :root {
+  color-scheme: light;
+
   /* Layout */
   --sidebar-width: 240px;
   --topbar-height: 48px;
@@ -56,6 +58,8 @@
 }
 
 .dark {
+  color-scheme: dark;
+
   /* Dark mode surfaces */
   --surface-0: #111118;
   --surface-1: #16161f;
@@ -326,6 +330,33 @@ body {
 .input-base:focus {
   border-color: var(--brand);
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+}
+
+/* ─── Date & Time Picker Icons (Dark Mode) ───────────────────────── */
+.dark input[type="date"],
+.dark input[type="datetime-local"],
+.dark input[type="time"],
+.dark input[type="month"],
+.dark input[type="week"] {
+  color-scheme: dark;
+}
+
+.dark input[type="date"]::-webkit-calendar-picker-indicator,
+.dark input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+.dark input[type="time"]::-webkit-calendar-picker-indicator,
+.dark input[type="month"]::-webkit-calendar-picker-indicator,
+.dark input[type="week"]::-webkit-calendar-picker-indicator {
+  filter: brightness(0) invert(1);
+  opacity: 0.9;
+  cursor: pointer;
+}
+
+.dark input[type="date"]::-webkit-calendar-picker-indicator:hover,
+.dark input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover,
+.dark input[type="time"]::-webkit-calendar-picker-indicator:hover,
+.dark input[type="month"]::-webkit-calendar-picker-indicator:hover,
+.dark input[type="week"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
 }
 
 /* ─── Sidebar nav item ───────────────────────────────────────────── */
