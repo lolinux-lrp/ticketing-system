@@ -1,5 +1,5 @@
 import { MeetingCancelledVariables, RenderedEmail } from './types';
-import { escapeHtml } from './index';
+import { escapeHtml, renderEmailBrandHeader } from './index';
 
 export function renderMeetingCancelled(vars: MeetingCancelledVariables): RenderedEmail {
   const safeTitle = escapeHtml(vars.ticketTitle);
@@ -24,6 +24,7 @@ The scheduled video session for ${vars.startTime} regarding the ticket "${vars.t
 </head>
 <body>
   <div class="container">
+    ${renderEmailBrandHeader()}
     <div class="header">
       <h2>Meeting Cancelled</h2>
     </div>
@@ -33,7 +34,7 @@ The scheduled video session for ${vars.startTime} regarding the ticket "${vars.t
       <p>The room has been dissolved and the link is no longer active.</p>
     </div>
     <div class="footer">
-      <p>Thank you,<br/>TicketFlow Support</p>
+      <p>Thank you,<br/>SunDial Support</p>
     </div>
   </div>
 </body>

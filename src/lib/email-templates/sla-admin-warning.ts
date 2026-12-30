@@ -1,5 +1,5 @@
 import { RenderedEmail, SLABreachAdminVariables } from './types';
-import { escapeHtml, validateHttpsUrl } from './index';
+import { escapeHtml, validateHttpsUrl, renderEmailBrandHeader } from './index';
 
 export function renderSLAAdminWarning(vars: SLABreachAdminVariables): RenderedEmail {
   const subject = `[SLA BREACH] Ticket ${vars.priority} exceeded response threshold - ${vars.title}`;
@@ -29,6 +29,7 @@ ${safeDashboardUrl ? `\nView Ticket: ${safeDashboardUrl}` : ''}
     <table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 600px; background-color: #ffffff; padding: 20px; border-radius: 5px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); border-left: 5px solid #d9534f;">
       <tr>
         <td>
+          ${renderEmailBrandHeader()}
           <h1 style="color: #d9534f; font-size: 20px; margin-bottom: 20px;">SLA Breach Alert</h1>
           <table cellpadding="10" cellspacing="0" border="0" width="100%" style="background-color: #f8f9fa; margin-bottom: 20px; border-radius: 4px;">
             <tr>

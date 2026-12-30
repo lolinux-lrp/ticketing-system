@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * TICKETFLOW EMAIL TEMPLATE ENGINE: DEVELOPER GUIDELINES
+ * SUNDIAL EMAIL TEMPLATE ENGINE: DEVELOPER GUIDELINES
  * ============================================================================
  * 
  * WHAT IS ALLOWED:
@@ -36,7 +36,7 @@ Please review the latest updates on your account.
 Visit this link to take action: ${vars.actionUrl}
 
 Thank you,
-TicketFlow Team
+SunDial Team
   `.trim();
 
   const html = `
@@ -61,7 +61,7 @@ TicketFlow Team
             </tr>
           </table>
           <p style="color: #999999; font-size: 12px; margin-top: 30px;">
-            Thank you,<br/>TicketFlow Team
+            Thank you,<br/>SunDial Team
           </p>
         </td>
       </tr>

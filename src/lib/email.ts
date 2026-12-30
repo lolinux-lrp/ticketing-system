@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { google } from "googleapis";
+import { renderEmailBrandHeader } from "@/lib/email-templates";
 
 const APP_BASE_URL = process.env.APP_BASE_URL;
 if (!APP_BASE_URL) {
@@ -276,30 +277,31 @@ export async function sendInviteEmail({ name, email, role, signupUrl, isUpgrade 
   const loginUrl = `${APP_BASE_URL}/login`;
   const finalOnboardingUrl = signupUrl || `${APP_BASE_URL}/signup`;
 
+  const brandHeader = renderEmailBrandHeader();
   const subject = isUpgrade
-    ? `Your role has been updated to ${role} on TicketFlow`
-    : `You've been invited to join TicketFlow as ${role === "ADMIN" ? "an Admin" : "a User"}`;
+    ? `Your role has been updated to ${role} on SunDial`
+    : `You've been invited to join SunDial as ${role === "ADMIN" ? "an Admin" : "a User"}`;
 
   const textBody = isUpgrade
     ? signupUrl
-      ? `Hello ${name},\n\nYour role on TicketFlow has been upgraded to ${role}.\n\nSet your password (link valid for 48 hours) to sign in with email & password:\n${signupUrl}\n\nOr, if you use a Google account with this email, sign in with Google at:\n${loginUrl}\n`
-      : `Hello ${name},\n\nYour role on TicketFlow has been upgraded to ${role}.\nSign in at: ${loginUrl}\n`
-    : `Hello ${name},\n\nYou have been invited to TicketFlow as ${role === "ADMIN" ? "an Admin" : "a User"}.\n\nSet your password (link valid for 48 hours) to sign in with email & password:\n${finalOnboardingUrl}\n\nOr, if you use a Google account with this email, sign in with Google at:\n${loginUrl}\n\nWelcome aboard!`;
+      ? `Hello ${name},\n\nYour role on SunDial has been upgraded to ${role}.\n\nSet your password (link valid for 48 hours) to sign in with email & password:\n${signupUrl}\n\nOr, if you use a Google account with this email, sign in with Google at:\n${loginUrl}\n`
+      : `Hello ${name},\n\nYour role on SunDial has been upgraded to ${role}.\nSign in at: ${loginUrl}\n`
+    : `Hello ${name},\n\nYou have been invited to SunDial as ${role === "ADMIN" ? "an Admin" : "a User"}.\n\nSet your password (link valid for 48 hours) to sign in with email & password:\n${finalOnboardingUrl}\n\nOr, if you use a Google account with this email, sign in with Google at:\n${loginUrl}\n\nWelcome aboard!`;
 
   const htmlBody = isUpgrade
     ? signupUrl
-      ? `<p>Hello <strong>${name}</strong>,</p>
-       <p>Your role on TicketFlow has been upgraded to <strong>${role}</strong>.</p>
+      ? `${brandHeader}<p>Hello <strong>${name}</strong>,</p>
+       <p>Your role on SunDial has been upgraded to <strong>${role}</strong>.</p>
        <p>Complete your account access using either option below:</p>
        <ul>
          <li><a href="${signupUrl}">Set your password</a> (link valid for 48 hours — required for Outlook / email &amp; password sign-in)</li>
          <li><a href="${loginUrl}">Sign in with Google</a> (if this email is a Google account)</li>
        </ul>`
-      : `<p>Hello <strong>${name}</strong>,</p>
-       <p>Your role on TicketFlow has been upgraded to <strong>${role}</strong>.</p>
-       <p><a href="${loginUrl}">Sign in to TicketFlow</a></p>`
-    : `<p>Hello <strong>${name}</strong>,</p>
-       <p>You have been invited to TicketFlow as <strong>${role === "ADMIN" ? "an Admin" : "a User"}</strong>.</p>
+      : `${brandHeader}<p>Hello <strong>${name}</strong>,</p>
+       <p>Your role on SunDial has been upgraded to <strong>${role}</strong>.</p>
+       <p><a href="${loginUrl}">Sign in to SunDial</a></p>`
+    : `${brandHeader}<p>Hello <strong>${name}</strong>,</p>
+       <p>You have been invited to SunDial as <strong>${role === "ADMIN" ? "an Admin" : "a User"}</strong>.</p>
        <p>You can sign in using:</p>
        <ul>
          <li><a href="${finalOnboardingUrl}">Set your password</a> (link valid for 48 hours — for Outlook / email &amp; password sign-in)</li>
@@ -310,7 +312,7 @@ export async function sendInviteEmail({ name, email, role, signupUrl, isUpgrade 
   await transport.sendMail({
     to: email,
     from: {
-      name: "TicketFlow",
+      name: "SunDial",
       address: (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL) as string
     },
     subject,
@@ -338,7 +340,7 @@ export async function sendTicketAssignmentEmail({
   const transport = createTransport();
   const ticketUrl = `${APP_BASE_URL}/tickets/${ticketId}`;
   const from = {
-    name: "TicketFlow",
+    name: "SunDial",
     address: (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL) as string
   };
 
@@ -346,9 +348,10 @@ export async function sendTicketAssignmentEmail({
     to: assigneeEmail,
     from,
     subject: `You've been assigned a ticket: ${ticketTitle}`,
-    text: `Hi ${assigneeName},\n\nA ticket has been assigned to you by ${assignedByName}.\n\nTicket: ${ticketTitle}\nView it here: ${ticketUrl}\n\n— TicketFlow`,
+    text: `Hi ${assigneeName},\n\nA ticket has been assigned to you by ${assignedByName}.\n\nTicket: ${ticketTitle}\nView it here: ${ticketUrl}\n\n— SunDial`,
     html: `
       <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto;">
+        ${renderEmailBrandHeader()}
         <h2 style="color: ${EMAIL_CONFIG.brandColor};">New Ticket Assigned</h2>
         <p>Hi <strong>${assigneeName}</strong>,</p>
         <p><strong>${assignedByName}</strong> has assigned a ticket to you:</p>
@@ -356,7 +359,7 @@ export async function sendTicketAssignmentEmail({
           <strong>${ticketTitle}</strong>
         </div>
         <a href="${ticketUrl}" style="display:inline-block;background:${EMAIL_CONFIG.brandColor};color:white;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:600;">View Ticket</a>
-        <p style="margin-top:24px;color:#888;font-size:12px;">— TicketFlow</p>
+        <p style="margin-top:24px;color:#888;font-size:12px;">— SunDial</p>
       </div>
     `,
   });
@@ -394,7 +397,7 @@ export async function sendNewTicketNotification({
   const transport = createTransport();
   const ticketUrl = `${APP_BASE_URL}/tickets/${ticketId}`;
   const from = {
-    name: "TicketFlow",
+    name: "SunDial",
     address: (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL) as string,
   };
 
@@ -406,16 +409,17 @@ export async function sendNewTicketNotification({
     cc: cc.length > 0 ? cc.join(", ") : undefined,
     from,
     subject: sanitizeThreadSubject(ticketTitle),
-    text: `Your ticket "${ticketTitle}" has been successfully created for project ${projectName}.\n\nView it here: ${ticketUrl}\n\n— TicketFlow`,
+    text: `Your ticket "${ticketTitle}" has been successfully created for project ${projectName}.\n\nView it here: ${ticketUrl}\n\n— SunDial`,
     html: `
       <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto;">
-        <h2 style="color: ${EMAIL_CONFIG.brandColor};">Ticket Created</h2>
-        <p>Your ticket has been successfully created for project <strong>${projectName}</strong>.</p>
+        ${renderEmailBrandHeader()}
+        <h2 style="color: ${EMAIL_CONFIG.brandColor}; margin: 0 0 12px 0;">Ticket Created</h2>
+        <p style="margin: 0 0 16px 0;">Your ticket has been successfully created for project <strong>${projectName}</strong>.</p>
         <div style="background:${EMAIL_CONFIG.backgroundColor};border-left:4px solid ${EMAIL_CONFIG.brandColor};padding:12px 16px;border-radius:4px;margin:16px 0;">
           <strong>${ticketTitle}</strong>
         </div>
         <a href="${ticketUrl}" style="display:inline-block;background:${EMAIL_CONFIG.brandColor};color:white;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:600;">View Ticket</a>
-        <p style="margin-top:24px;color:#888;font-size:12px;">— TicketFlow</p>
+        <p style="margin-top:24px;color:#888;font-size:12px;">— SunDial</p>
       </div>
     `,
     inReplyTo: sanitizeMessageId(messageId),
@@ -464,7 +468,7 @@ export async function sendTicketReplyEmail({
 }: TicketReplyEmailOptions): Promise<{ messageId?: string; threadId?: string }> {
   const transport = createTransport();
   const from = {
-    name: "TicketFlow",
+    name: "SunDial",
     address: (process.env.GOOGLE_EMAIL || DEFAULT_FROM_EMAIL) as string,
   };
 

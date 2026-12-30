@@ -1,5 +1,5 @@
 import { RenderedEmail, SLAExecEscalationVariables } from './types';
-import { escapeHtml, validateHttpsUrl } from './index';
+import { escapeHtml, validateHttpsUrl, renderEmailBrandHeader } from './index';
 
 export function renderSLAExecEscalation(vars: SLAExecEscalationVariables): RenderedEmail {
   const subject = `[URGENT ESCALATION] Ticket ${vars.priority} unresolved 2+ hours after SLA breach - ${vars.title}`;
@@ -29,6 +29,7 @@ ${safeDashboardUrl ? `\nView Ticket: ${safeDashboardUrl}` : ''}
     <table width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 600px; background-color: #ffffff; padding: 20px; border-radius: 5px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); border-left: 5px solid #c9302c;">
       <tr>
         <td>
+          ${renderEmailBrandHeader()}
           <h1 style="color: #c9302c; font-size: 20px; margin-bottom: 20px;">Executive Escalation Alert</h1>
           <table cellpadding="10" cellspacing="0" border="0" width="100%" style="background-color: #f8f9fa; margin-bottom: 20px; border-radius: 4px;">
             <tr>

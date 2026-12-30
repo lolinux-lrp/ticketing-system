@@ -35,6 +35,14 @@ export function validateHttpsUrl(url: string | undefined): string {
 }
 
 /**
+ * Renders an email-safe text-only SunDial brand header (no external <img> tag,
+ * avoiding broken images or clipped alt text across email clients).
+ */
+export function renderEmailBrandHeader(): string {
+  return `<div style="margin: 0 0 16px 0; font-family: Arial, sans-serif; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: #111827; line-height: 1.2;">SunDial</div>`;
+}
+
+/**
  * Registry of template renderers.
  */
 export const EmailTemplates = {

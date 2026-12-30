@@ -1,5 +1,5 @@
 import { TicketClosedBounceVariables, RenderedEmail } from './types';
-import { escapeHtml, validateHttpsUrl } from './index';
+import { escapeHtml, validateHttpsUrl, renderEmailBrandHeader } from './index';
 
 export function renderTicketClosedBounce(vars: TicketClosedBounceVariables): RenderedEmail {
   const safeName = escapeHtml(vars.senderName);
@@ -14,7 +14,7 @@ If you are still experiencing issues, please open a new support request by visit
 ${safeSupportUrl}
 
 Thank you,
-Support Team`;
+SunDial Support`;
 
   const html = `
 <!DOCTYPE html>
@@ -32,6 +32,7 @@ Support Team`;
 </head>
 <body>
   <div class="container">
+    ${renderEmailBrandHeader()}
     <div class="header">
       <h2>Ticket Closed Notification</h2>
     </div>
@@ -43,7 +44,7 @@ Support Team`;
       <a href="${safeSupportUrl}" class="button" style="color: #ffffff;">Open New Ticket</a>
     </div>
     <div class="footer">
-      <p>Thank you,<br/>Support Team</p>
+      <p>Thank you,<br/>SunDial Support</p>
     </div>
   </div>
 </body>

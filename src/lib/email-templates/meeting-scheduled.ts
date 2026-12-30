@@ -1,5 +1,5 @@
 import { MeetingScheduledVariables, RenderedEmail } from './types';
-import { escapeHtml, validateHttpsUrl } from './index';
+import { escapeHtml, validateHttpsUrl, renderEmailBrandHeader } from './index';
 
 export function renderMeetingScheduled(vars: MeetingScheduledVariables): RenderedEmail {
   const safeTitle = escapeHtml(vars.ticketTitle);
@@ -36,6 +36,7 @@ Details:
 </head>
 <body>
   <div class="container">
+    ${renderEmailBrandHeader()}
     <div class="header">
       <h2>Meeting Scheduled</h2>
     </div>
@@ -54,7 +55,7 @@ Details:
       <p style="font-size: 0.875rem; color: #6b7280;"><em>Note: You do not need special permissions to enter the room or share your screen.</em></p>
     </div>
     <div class="footer">
-      <p>Thank you,<br/>TicketFlow Support</p>
+      <p>Thank you,<br/>SunDial Support</p>
     </div>
   </div>
 </body>
