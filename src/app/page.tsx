@@ -31,12 +31,7 @@ export default function Home() {
       <div className="relative z-10 max-w-xl">
         {/* Logo mark */}
         <div className="flex flex-col items-center justify-center mx-auto mb-6">
-          <div
-            className="w-20 h-20 rounded-2xl bg-white p-2 flex items-center justify-center ring-1 ring-white/20"
-            style={{
-              boxShadow: "0 12px 36px rgba(99,102,241,0.28)",
-            }}
-          >
+          <div className="w-20 h-20 flex items-center justify-center">
             <Image
               src="/sundial_logo.png"
               alt="SunDial logo"

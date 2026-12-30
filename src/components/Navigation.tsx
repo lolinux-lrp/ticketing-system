@@ -94,7 +94,7 @@ export function Sidebar() {
         className="flex items-center gap-2.5 px-4 py-3 shrink-0"
         style={{ height: "var(--topbar-height)", borderBottom: "1px solid var(--sidebar-border)" }}
       >
-        <div className="w-8 h-8 rounded-lg bg-white p-0.5 flex items-center justify-center shrink-0 shadow-sm ring-1 ring-white/15">
+        <div className="w-8 h-8 flex items-center justify-center shrink-0">
           <Image
             src="/sundial_logo.png"
             alt="SunDial logo"

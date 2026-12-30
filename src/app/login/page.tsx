@@ -55,7 +55,7 @@ export default function LoginPage() {
           className="px-8 pt-8 pb-6 text-center"
           style={{ borderBottom: "1px solid var(--border)" }}
         >
-          <div className="w-14 h-14 rounded-2xl bg-white p-1.5 flex items-center justify-center mx-auto mb-3 shadow-md ring-1 ring-white/15">
+          <div className="w-14 h-14 flex items-center justify-center mx-auto mb-3">
             <Image
               src="/sundial_logo.png"
               alt="SunDial logo"
